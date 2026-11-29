@@ -118,9 +118,8 @@ resource "aws_s3_bucket" "lab7_bucket" {
   #
   # Tags also support resource inventory, ownership,
   # cost allocation, and infrastructure management.
-  tags = {
-    Environment = "Development"
-    #Project = "DevSecOps-Lab7" 
+  tags = { 
+    Project = "DevSecOps-Lab7" 
   }
 }
 
