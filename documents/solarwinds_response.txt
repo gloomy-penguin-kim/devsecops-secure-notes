@@ -1,0 +1,37 @@
+The SolarWinds supply chain attack was in 2020 when attackers coded a backdoor into a DDL for that was then deployed with a valid digital signature just as an uncompromised release would have been done/appeared.  The build system/mamnagement and continuous integration process was exploited to turn trusted updates of the software into malware to used by both public and private sector organizations.  The steps throughout my entire .github director would not completely stop this kind of attack but hopefully would leave evidence throughout that something was corrupted in the process.  
+
+Anytime the code is checked out using a Git commit SHA, it is to reduce the risk of a supply chain compormise caused by an attacker modifying an action's version tag (like "latest").  git -ls-remote command retrieves references and their corresponding commit SHAs from a remote Git repository without having to clone it.  However, this does not prevent malicious code already being in the pinned version of the repository or in its dependencies.  
+
+Dependabot.yml checks Python, Docker, and GitHub Actions dependencies weekly.  While dependencies do require pull requests there is nothing to say that an up-to-date repository could something corrupted in the code of a dependency and does not thing to protect against malcious code existing in the actual source code of the repository itself.  
+
+The ci.yml workflow performs Python syntax checking and actually runs the automated tests which are part of code in its repository.  The sast.yml workflow uses Semgrep to detect insecure code, while sca.yml generates a CyclonedDX SBOM and uses trivy to detect known critical vulnerabilities.  These controls may not detect malicious behavior introduced during subsequent container builds.
+
+In container.yml, Hadolint is intended to check for unsafe or undesirable container build practicies in the Dockerfile and would potentially be able to tell if something (assuming all green checks from the beginning of development) was modified in a way that openeed up a security hole that would allow malicous source code to get through.  
+
+This is done immediately before the Dockerfile is used to build the application cotnainer.  This is probably the highest point of exposure to hackers and attackers because it sources external code and software like `FROM python:3.13-slim AS build` and when `pip` installs dependencies.  
+
+The smoketest then takes that container and runs it in a read-only and no Limux capabilities mode while providing it a temporary place to use writable storage in meory with the use of a temporary Sqlite3 database instead of its normal connection to a hosted Neon (PostgreSQL) instance.  Curl is used to communicate with a /health endpoint that marks successful completion of the test.  This would potentially capture any malicious services that were injected into the repository code or dependencies by having their setup processed esablished in an extreme way or by having initial failures noticed.  
+
+Trivy is then used to scan the built image for known vulnerabilities and fails for anything HIGH or CRITICAL.  Even vulnerabiltiies that do know have known fixess cause the job to fail at this step.  Next the deployment workflow job takes a setp to connect to the GitHub Container Registry, a secure distrobution location, which controls who can publish an artifact and separates read/write storage permissions in pipleline jobs.  Stolen credentials could still publish an unahtorized image.  
+
+Next, container.yml is to publish the image only after linting, building, smoke testing, and vulnerability scanning have succeeded.  
+
+The "Resolve immutable image digest" step establishes exactly which artifact is going to be signed, attested, verified, and eventually deployed.  In the bash run command which follows, docker inspect command retrieves the repository digest recorded by Docker after publishing the image.  The Git commit SHA should not be used alone because other things can cause two container builds to produce different images: updated base images in the Dockerfile, different versions of dependencies, changes in operating system packages, differences in the build environmnet, or - malicious code.  This helps establish that an artifact has not changed.  
+
+The next steps in container.yml focus on Cosign and how it provides cryptographic evidence of exactly who is signing that artifact.  This is done by keyless signing, which uses temporary cryptographic keys and short-lived certificates associated with an authenticated (GitHub OIDC) identity.
+
+The "Attest build provenance" step generates a signed SLSA build provenance attestation that provides information about the atrifacts origin (repo, source, build worlflow) - essentially the manufacturing history of the container.  Unfortunately, if there is malicious code already in the container this step is just going to re-affirm who the container came from, how it was built, and where it came from.  It will not be able to know that there is a backdoor in a DDL file somewhere.  
+
+The job `verify` is in a second step for isolation of concerns and resposibilies to take a jump into the build process.  In the envornment, the immutable image reference is reconstructed using the outputs from the previous job instead of relying on a mutable tag.  An a GitHub wokflow token is also retreived.  This is used to login to the GHCR with read-only package permissions so verification tools can get the published artifact.   Missing signatures, missing attestations, digest mismatches, or unexpected signing identities would cause verification to fail. The deploy job would then be skipped because of its dependencies.
+
+This pipeline is particularly effective against artifact substitution after a trusted build.  A SolarWinds-style attack, however, targets the trusted build process itself, before the resulting artifact is signed and distributed.  The pipeline can verify that an image came from the expected build, but it cannot necessarily verify that the expected build produced the intended software.
+
+
+Technology					Question it answers
+Git commit SHA				Which source revision?
+SHA-256 container digest	Which exact container artifact?
+GHCR						Where is the artifact stored?
+OIDC						What authenticated identity is requesting a token?
+Cosign signature			Who signed this artifact, and does the signature match it?
+SLSA provenance				Where and how was this artifact built?
+Verification gate			Does this artifact satisfy our trust requirements?
