@@ -62,7 +62,7 @@ Other Documents - [STRIDE Analysis](documents/midterm/devsecops%20-%20STRIDE%20T
 
 `git ls-remote https://github.com/actions/checkout.git refs/tags/v4` \
 `git ls-remote https://github.com/actions/checkout.git "refs/tags/v4.2.2*"` \
-[More information](documents/github_commit_sha.md)
+[Custom function to retrieve SHA's](documents/github_commit_sha.md)
 
 
 |Action	|Commit SHA
@@ -70,6 +70,7 @@ Other Documents - [STRIDE Analysis](documents/midterm/devsecops%20-%20STRIDE%20T
 |actions/checkout |`11bd71901bbe5b1630ceea73d27597364c9af683`
 |sigstore/cosign-installer |`6f9f17788090df1f26f669e9d70d6ae9567deba6`
 |actions/attest-build-provenance |`4d101475d8b20a2381f78447822ac1eab6504dd8`
+|actions/upload-artifact|`ea165f8d65b6e75b540449e92b4886f43607fa02`
 
 
 #### CI.yml: 
@@ -105,6 +106,9 @@ Other Documents - [STRIDE Analysis](documents/midterm/devsecops%20-%20STRIDE%20T
 - Configured to check weelky for dependency updates. 
  
  ---
+
+- inistall with development requirements.txt 
+ `python -m pip install -r requirements-dev.txt`
 
 `python -c "import secrets; print(secrets.token_hex(32))"`
 
