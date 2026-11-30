@@ -1,28 +1,84 @@
+## README.md
+
 #### The SecureNotes CI/CD pipeline is implemented using GitHub Actions and is triggered by pushes to the main branch and pull requests targeting main.
 
 
-```bash
-docker run --rm -d `
-    --name secure-notes-lab10 `
-    --read-only `
-    --cap-drop=ALL `
-    --tmpfs /tmp `
-    --env-file .env `
-    -p 127.0.0.1:5001:5000 `
-    secure-notes:main
-```
 
-```text
-Action	                            Commit SHA
-actions/checkout	                11bd71901bbe5b1630ceea73d27597364c9af683
-sigstore/cosign-installer	        6f9f17788090df1f26f669e9d70d6ae9567deba6
-actions/attest-build-provenance	    4d101475d8b20a2381f78447822ac1eab6504dd8
-```
+#### Lab 3 - Baseline CI/CD Pipeline - [summary](documents/lab3_baseline_ci_cd.md) - [coursework](documents/labs/devsecops%20lab3%20-%20Baseline%20CI_CD%20Pipeline.pdf)
 
-#### There are two parts to CI.yml: 
+#### Lab 4 - Static Analysis (SAST) - [summary](documents/lab4_sast.md) - [coursework](documents/labs/devsecops%20lab4%20-Static%20Analysis%20(SAST).pdf)
+
+#### Lab 5 - Software Composition Analysis and SBOM - [summary](documents/lab5_sca_sbom.md) - [coursework](documents/labs/devsecops%20lab5%20-%20%20Software%20Composition%20Analysis%20and%20SBOM.pdf)
+
+#### Lab 6 - Container Security - [summary](documents/lab6_container_security.md) - [coursework](/documents/labs/devsecops%20lab6%20-%20Container%20Security.pdf)
+
+#### Lab 7 - Infrastructure as Code and Policy as Code - [summary](documents/lab7_ica.md) - [coursework](documents/labs/devsecops%20lab7%20-%20Infrastructure%20as%20Code%20and%20Policy%20as%20Code.pdf)
+
+#### Lab 8 - Kubernetes and Cloud Native Security - [summary](documents/lab8_kubernetes.md) - [coursework](documents/labs/devsecops%20lab8%20-%20Kubernetes%20and%20Cloud%20Native%20Security%20(1).pdf)
+
+#### Lab 10 - Supply Chain Provenance and Build Integrity - [summary](documents/lab10_supply_chain_provenance.md) - [coursework](documents/labs/devsecops%20lab10%20-%20Supply%20Chain%20Provenance%20and%20Build%20Integrity.pdf)
+
+#### Lab 11 - Runtime Security and Incident Response - [summary](documents/lab11_runtime_sec_incident_response.md) - [coursework](documents/labs/devsecops%20lab11%20-%20Runtime%20Security%20and%20Incident%20Response%20(1).pdf)
+
+
+## DevSecOps Security Pipeline
+
+| Workflow | Tools | Security Responsibility |
+|---|---|---|
+| `ci.yml` | Python, pytest, STS, GitHub OIDC, AWS IAM | Automated application testing, branch protection and secure cloud authentication |
+| `sast.yml` | Semgrep, Custom YAML rules | Static analysis, insecure configuration detection and application-specific security enforcement |
+| `sca.yml` | Trivy, CycloneDX | Dependency vulnerability scanning, SBOM generation and critical vulnerability enforcement |
+| `container.yml` | Docker, Hadolint, Trivy, Cosign, GHCR, SLSA, GitHub CLI | Container hardening, vulnerability scanning, artifact signing, build provenance, independent verification and deployment gating |
+| `iac.yml` | Terraform, Checkov, OPA, Rego | Infrastructure validation, misconfiguration detection and policy enforcement |
+
+## Supporting Security Automation
+
+| Configuration | Tools | Security Responsibility |
+|---|---|---|
+| `.github/dependabot.yml` | Dependabot | Automated dependency updates for Python, Docker and GitHub Actions |
+| `infrastructure/policy.rego` | OPA, Rego | Custom infrastructure governance requirements |
+| `.semgrep/custom-rules.yml` | Semgrep | Project-specific source code security policies |
+| `.terraform.lock.hcl` | Terraform | Provider version locking and checksum verification | 
+|`k8s/deployment.yaml`|Kubernetes, PSS|Workload hardening and privilege restrictions|
+|`k8s/policy.yaml`|Kyverno, CEL|Admission control and resource limit enforcement|
+|`k8s/kube-bench-*.txt`|kube-bench, CIS|Cluster security assessment and remediation evidence
+|Kubernetes audit policy|Kubernetes API Server|Security event logging and auditability|
+|Kubelet TLS configuration|ubernetes PKI, OpenSS|Authenticated control plane communication|
+|`falco/falco-values.yaml`|Falco, Helm, eBPF|Runtime threat detection and custom behavioral rules|
+|`falco/falco-alerts.txt`|Falco|Security event logging and incident investigation evidence|
+|Incident postmortem|Incident Response|Detection analysis, contributing factors and remediation planning|
+
+
+#### GitHub Action full commit SHA's
+
+`git ls-remote https://github.com/actions/checkout.git refs/tags/v4` \
+`git ls-remote https://github.com/actions/checkout.git "refs/tags/v4.2.2*"` \
+[More information](documents/github_commit_sha.md)
+
+
+|Action	|Commit SHA
+|-------|--------
+|actions/checkout |`11bd71901bbe5b1630ceea73d27597364c9af683`
+|sigstore/cosign-installer |`6f9f17788090df1f26f669e9d70d6ae9567deba6`
+|actions/attest-build-provenance |`4d101475d8b20a2381f78447822ac1eab6504dd8`
+
+
+#### CI.yml: 
 - **build-test:** checksout the repository, sets up python, installs dependencies, checks python syntax with compileall and then runs the application tests 
 - **deploy:** after a successful build-test, it authenticates with AWS via OIDC credentials and uses the github-actions-deploy2 IAM role. 
 	- permissions re restricted to contents: read and requring an id-token to write 
+- Modifications made to the file:      
+    - Lab 6: 
+        - This may read the contents of the app (Secure Notes) source coude, public the image and signature to GHCR (write packages), and obtain a GitHub OIDC token for keyless signing 
+        - "Cosign cryptographically signs that immutable reference" - signed by digest rather than signinig by tag (which is more secure).
+        - Hadolint (Haskell Dockerfile Linter) is an open-source linter that checks Dockerfiles for errors and best practices by parsing them into an abstract syntax tree (AST) and using ShellCheck to lint shell commands inside RUN instructions
+        - Trivy is the most popular open source security scanner for Vulnerability &, IaC, SBOM discovery, cloud scanning and Kubernetes security.
+    - Lab 10: 
+        - Added attestations: write permission to the build job.
+        - Exported the image repository and digest as job outputs.
+        - Generated SLSA build provenance.
+        - Moved Cosign verification into a separate verify job.
+        - Added a deploy job that depends on successful verification.
 
 #### SAST.yml
 - Examines code and configuration for insecure programming practices.
@@ -38,109 +94,8 @@ actions/attest-build-provenance	    4d101475d8b20a2381f78447822ac1eab6504dd8
 
 #### Dependabot.yml 
 - Configured to check weelky for dependency updates. 
-
-
-#### Lab 6 Container Security
-I selected python:3.13-slim instead of a distroless image to maintain compatibility with Python dependencies, PostgreSQL connectivity, TLS certificate verification, and shell-based troubleshooting.
-
-The runtime image was hardened by:
-- Implementing a multi-stage build.
-- Running the application as a non-root user.
-- Removing pip and its vulnerable vendored dependencies.
-- Patching the vulnerable libzstd1 operating system package.
-- Enforcing a read-only root filesystem.
-- Dropping all Linux capabilities.
-- Providing a temporary writable filesystem for Gunicorn.
-
-The hardened image reduced disk usage from 277 MB to 264 MB and vulnerability findings from 231 to 224.
-
-#### Container.yml 
-- Lab 6: 
-    - This may read the contents of the app (Secure Notes) source coude, public the image and signature to GHCR (write packages), and obtain a GitHub OIDC token for keyless signing 
-    - "Cosign cryptographically signs that immutable reference" - I signed by digest rather than signinig by tag - which is more secure.
-    - Hadolint (Haskell Dockerfile Linter) is an open-source linter that checks Dockerfiles for errors and best practices by parsing them into an abstract syntax tree (AST) and using ShellCheck to lint shell commands inside RUN instructions
-    - Trivy is the most popular open source security scanner for Vulnerability &, IaC, SBOM discovery, cloud scanning and Kubernetes security.
-- Lab 10: 
-    - Added attestations: write permission to the build job.
-    - Exported the image repository and digest as job outputs.
-    - Generated SLSA build provenance.
-    - Moved Cosign verification into a separate verify job.
-    - Added a deploy job that depends on successful verification.
-
-#### Kubernetes Lab 
-The initial kube-bench scan identified 12 automated failures. These items were corrected: 
-- Disabled profiling on the API server, controller manager, and scheduler.
-- Least privilege: Restricted kubelet service and configuration file permissions to 600.
-- Auditing and accountability: Enabled metadata-level API audit logging with log rotation, retention, and backup limits.
-
-The subsequent kube-bench scan reported only three remaining failures, representing a 75% reduction in automated failures. The remaining findings concern etcd ownership, kubelet certificate authority configuration, and service account token expiration.
-
-- Deployment: 
-```bash
-kubectl get nodes
-kubectl get deployments -n lab8
-kubectl get pods -n lab8
-kubectl logs -n lab8 deployment/secure-notes --tail=5
-```
-- Pod Security Standard enforced 
-```bash 
-kubectl get namespace lab8 --show-labels
-kubectl get events -n lab8
-kubectl get pods -n lab8
-kubectl exec -n lab8 deployment/secure-notes -- id
-```
-- Adding the pod-level and container-level securityContext configurations - k8s/Deployment.yaml 
-```bash
-securityContext:
-  runAsNonRoot: true
-  runAsUser: 1001
-  runAsGroup: 1001
-  seccompProfile:
-    type: RuntimeDefault
-securityContext:
-  allowPrivilegeEscalation: false
-  capabilities:
-    drop: ["ALL"]
-```
-- Admission Policy 
-    - Installation of Kyverno.
-    - Migration from the deprecated ClusterPolicy to ValidatingPolicy.
-    - Using CEL to require CPU and memory limits.
-    - Testing both compliant and noncompliant configurations.
-
-- Memory segment added/removed for testing of policy. 
- ```bash
-        resources:
-        limits:
-            cpu: "500m"
-            memory: "256Mi"
-```
-- Kube-Bench findings addressed
-    - Disabled control plane profiling, 1.2.15, 1.3.2, 1.4.1
-    - Restricted kubelet file permissions, 4.1.1, 4.1.9
-    - Enabled audit logging and rotation, 1.2.16–1.2.19
-    - Disabled extended token expiration, 1.2.30
-    - Configured kubelet TLS verification, 1.2.5
-Before Totals: 
-```text
-== Summary total ==
-63 checks PASS
-12 checks FAIL
-56 checks WARN
-0 checks INFO
-```
-After Totals: 
-```text
-== Summary total ==
-75 checks PASS
-1 checks FAIL
-55 checks WARN
-0 checks INFO
-```
-
-#### Lab 10 - Supply Chain Provenance and Build Integrity  
-- The goal is to build, test, scan, sign, attest, and verify the exact same Docker image before allowing deployment.
-
+ 
+ ---
 
 `python -c "import secrets; print(secrets.token_hex(32))"`
 
@@ -157,6 +112,17 @@ After Totals:
 - run the app 
 `docker run --rm -p 127.0.0.1:5000:5000 --env-file .env secure-notes`
 
+- run the app..... 
+```bash
+docker run --rm -d `
+    --name secure-notes-lab10 `
+    --read-only `
+    --cap-drop=ALL `
+    --tmpfs /tmp `
+    --env-file .env `
+    -p 127.0.0.1:5001:5000 `
+    secure-notes:main
+```
 - run semgrep witin docker locally 
 `docker run --rm -v "${PWD}:/src" -w /src semgrep/semgrep semgrep --config auto --config .semgrep/custom-rules.yml --error .`
 
@@ -165,6 +131,14 @@ After Totals:
 
 - test an api point 
 `Invoke-RestMethod http://localhost:5000/health`
+
+- get main updated and make a new feature branch 
+
+```bash 
+git switch main
+git pull --ff-only origin main
+git switch -c descriptive-new-branch
+```
 
 - make a test user 
 ```powershell 

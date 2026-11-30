@@ -1,0 +1,19 @@
+# Terraform provider binaries
+.terraform/
+
+# Terraform state
+*.tfstate
+*.tfstate.*
+
+# Generated execution plans
+tfplan*.binary
+tfplan*.json
+*.tfplan
+
+# Potentially sensitive variables
+*.tfvars
+*.tfvars.json
+
+# Crash logs
+crash.log
+crash.*.log
