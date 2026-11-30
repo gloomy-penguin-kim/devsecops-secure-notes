@@ -1,25 +1,34 @@
 ## README.md
 
-#### The SecureNotes CI/CD pipeline is implemented using GitHub Actions and is triggered by pushes to the main branch and pull requests targeting main.
+##### Developed SecureNotes, a Python Flask REST API backed by PostgreSQL, with JWT authentication, password hashing, and user-specific data access controls. Designed and implemented an automated DevSecOps pipeline using GitHub Actions, Semgrep, Trivy, Docker, Terraform, AWS, and OPA to enforce security throughout the software development lifecycle. Implemented Kubernetes security hardening, Kyverno admission policies, Falco runtime monitoring, and cryptographic container signing and build provenance verification using Cosign and SLSA. Evaluated security effectiveness through automated testing, vulnerability remediation, CIS benchmarks, and an OWASP SAMM maturity assessment, reducing failed Kubernetes security benchmark checks from 12 to 1. 
 
 
 
-#### Lab 3 - Baseline CI/CD Pipeline - [summary](documents/lab3_baseline_ci_cd.md) - [coursework](documents/labs/devsecops%20lab3%20-%20Baseline%20CI_CD%20Pipeline.pdf)
+Lab 3 - Baseline CI/CD Pipeline - [summary](documents/lab3_baseline_ci_cd.md) - [coursework](documents/labs/devsecops%20lab3%20-%20Baseline%20CI_CD%20Pipeline.pdf) \
+Lab 4 - Static Analysis (SAST) - [summary](documents/lab4_sast.md) - [coursework](documents/labs/devsecops%20lab4%20-Static%20Analysis%20(SAST).pdf)\
+Lab 5 - Software Composition Analysis and SBOM - [summary](documents/lab5_sca_sbom.md) - [coursework](documents/labs/devsecops%20lab5%20-%20%20Software%20Composition%20Analysis%20and%20SBOM.pdf)\
+Lab 6 - Container Security - [summary](documents/lab6_container_security.md) - [coursework](/documents/labs/devsecops%20lab6%20-%20Container%20Security.pdf) \
+Lab 7 - Infrastructure as Code and Policy as Code - [summary](documents/lab7_ica.md) - [coursework](documents/labs/devsecops%20lab7%20-%20Infrastructure%20as%20Code%20and%20Policy%20as%20Code.pdf)\
+Lab 8 - Kubernetes and Cloud Native Security - [summary](documents/lab8_kubernetes.md) - [coursework](documents/labs/devsecops%20lab8%20-%20Kubernetes%20and%20Cloud%20Native%20Security%20(1).pdf)\
+Lab 10 - Supply Chain Provenance & Build Integrity - [summary](documents/lab10_supply_chain_provenance.md) - [coursework](documents/labs/devsecops%20lab10%20-%20Supply%20Chain%20Provenance%20and%20Build%20Integrity.pdf) - [SolarWinds](documents/lab10_solarwinds_response.txt) - [Notes](documents/lab10_supply_chain_provenance_notes.md) \
+Lab 11 - Runtime Security and Incident Response - [summary](documents/lab11_runtime_sec_incident_response.md) - [coursework](documents/labs/devsecops%20lab11%20-%20Runtime%20Security%20and%20Incident%20Response%20(1).pdf)\
+Lab 12 - Compliance Self-Assessment (OWASP SAMM) - [evaluation.pdf](documents/labs/devsecops%20lab12%20-%20Compliance%20Self-Assessment%20(OWASP%20SAMM)%20%20.pdf) - [evaluation.md](documents/owasp_samm.md)\
+Other Documents - [STRIDE Analysis](documents/midterm/devsecops%20-%20STRIDE%20Threat%20Modelling.pdf) - [Pipeline Diagram](documents/midterm/midterm_diagram.png)
 
-#### Lab 4 - Static Analysis (SAST) - [summary](documents/lab4_sast.md) - [coursework](documents/labs/devsecops%20lab4%20-Static%20Analysis%20(SAST).pdf)
-
-#### Lab 5 - Software Composition Analysis and SBOM - [summary](documents/lab5_sca_sbom.md) - [coursework](documents/labs/devsecops%20lab5%20-%20%20Software%20Composition%20Analysis%20and%20SBOM.pdf)
-
-#### Lab 6 - Container Security - [summary](documents/lab6_container_security.md) - [coursework](/documents/labs/devsecops%20lab6%20-%20Container%20Security.pdf)
-
-#### Lab 7 - Infrastructure as Code and Policy as Code - [summary](documents/lab7_ica.md) - [coursework](documents/labs/devsecops%20lab7%20-%20Infrastructure%20as%20Code%20and%20Policy%20as%20Code.pdf)
-
-#### Lab 8 - Kubernetes and Cloud Native Security - [summary](documents/lab8_kubernetes.md) - [coursework](documents/labs/devsecops%20lab8%20-%20Kubernetes%20and%20Cloud%20Native%20Security%20(1).pdf)
-
-#### Lab 10 - Supply Chain Provenance and Build Integrity - [summary](documents/lab10_supply_chain_provenance.md) - [coursework](documents/labs/devsecops%20lab10%20-%20Supply%20Chain%20Provenance%20and%20Build%20Integrity.pdf)
-
-#### Lab 11 - Runtime Security and Incident Response - [summary](documents/lab11_runtime_sec_incident_response.md) - [coursework](documents/labs/devsecops%20lab11%20-%20Runtime%20Security%20and%20Incident%20Response%20(1).pdf)
-
+#### Complete security architecture scope
+|Lab|Security control|Tools|
+|--|--|--|
+|1|	Threat modeling|STRIDE, Threat Dragon
+|2|	Secrets security|Gitleaks, AWS Secrets Manager
+|3|	CI/CD and cloud authentication|GitHub Actions, pytest, AWS OIDC
+|4|	SAST	|Semgrep
+|5|	SCA and SBOM|Trivy, CycloneDX, Dependabot
+|6|	Container security and signing|Docker, Hadolint, Trivy, Cosign
+|7|	Infrastructure and policy as code|Terraform, Checkov, OPA
+|8|	Kubernetes security|Kubernetes, Kyverno, kube-bench
+|9|	DAST|OWASP ZAP
+|10|	Supply chain provenance|SLSA, Cosign, GitHub Attestations
+|11|	Runtime security|Falco
 
 ## DevSecOps Security Pipeline
 
@@ -27,7 +36,7 @@
 |---|---|---|
 | `ci.yml` | Python, pytest, STS, GitHub OIDC, AWS IAM | Automated application testing, branch protection and secure cloud authentication |
 | `sast.yml` | Semgrep, Custom YAML rules | Static analysis, insecure configuration detection and application-specific security enforcement |
-| `sca.yml` | Trivy, CycloneDX | Dependency vulnerability scanning, SBOM generation and critical vulnerability enforcement |
+| `sca.yml` | Trivy, CycloneDX | Dependency vulnerability scanning, S]BOM generation and critical vulnerability enforcement |
 | `container.yml` | Docker, Hadolint, Trivy, Cosign, GHCR, SLSA, GitHub CLI | Container hardening, vulnerability scanning, artifact signing, build provenance, independent verification and deployment gating |
 | `iac.yml` | Terraform, Checkov, OPA, Rego | Infrastructure validation, misconfiguration detection and policy enforcement |
 
@@ -38,7 +47,7 @@
 | `.github/dependabot.yml` | Dependabot | Automated dependency updates for Python, Docker and GitHub Actions |
 | `infrastructure/policy.rego` | OPA, Rego | Custom infrastructure governance requirements |
 | `.semgrep/custom-rules.yml` | Semgrep | Project-specific source code security policies |
-| `.terraform.lock.hcl` | Terraform | Provider version locking and checksum verification | 
+| `infastructure/.terraform.lock.hcl` | Terraform | Provider version locking and checksum verification | 
 |`k8s/deployment.yaml`|Kubernetes, PSS|Workload hardening and privilege restrictions|
 |`k8s/policy.yaml`|Kyverno, CEL|Admission control and resource limit enforcement|
 |`k8s/kube-bench-*.txt`|kube-bench, CIS|Cluster security assessment and remediation evidence
