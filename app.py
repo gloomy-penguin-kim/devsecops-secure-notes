@@ -100,9 +100,7 @@ def create_app(test_config=None):
             username=username
         ).first()
 
-        if not user or not check_password_hash(
-            user.password_hash, password
-        ):
+        if not user or not check_password_hash(user.password_hash, password):
             return jsonify(error="Invalid credentials"), 401
 
         token = create_access_token(identity=str(user.id))
