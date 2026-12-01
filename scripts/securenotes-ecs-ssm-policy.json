@@ -1,0 +1,14 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadSecureNotesProductionParameters",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameters",
+      "Resource": [
+        "arn:aws:ssm:us-east-1:973750561741:parameter/securenotes/prod/DATABASE_URL",
+        "arn:aws:ssm:us-east-1:973750561741:parameter/securenotes/prod/JWT_SECRET_KEY"
+      ]
+    }
+  ]
+} 
