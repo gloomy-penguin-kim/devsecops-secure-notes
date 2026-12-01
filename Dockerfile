@@ -35,7 +35,7 @@ COPY --from=build /install /usr/local
 # Remove unnecessary package manager
 RUN python -m pip uninstall --yes pip
 
-COPY --chown=1001:1001 app.py models.py ./
+COPY --chown=1001:1001 app.py models.py security_events.py ./
 
 USER 1001:1001
 
