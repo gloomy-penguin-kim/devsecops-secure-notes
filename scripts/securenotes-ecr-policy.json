@@ -18,7 +18,7 @@
         "ecr:PutImage",
         "ecr:BatchGetImage",
         "ecr:GetDownloadUrlForLayer",
-        "ecr:DescribeImage"
+        "ecr:DescribeImages"
       ],
       "Resource": "arn:aws:ecr:us-east-1:973750561741:repository/securenotes"
     }

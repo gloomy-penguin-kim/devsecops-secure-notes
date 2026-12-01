@@ -21,12 +21,21 @@ from security_events import emit_security_event
 load_dotenv()
 
 
-def create_app(test_config=None):
+def create_app(test_config=None): 
+    environment = os.getenv("APP_ENV", "production")
+
+    if environment not in {"development", "testing", "production"}:
+        raise ValueError(f"Unknown APP_ENV: {environment}")
+
     app = Flask(__name__)
 
     app.config.update(
+        APP_ENV=environment,
         SQLALCHEMY_DATABASE_URI=os.getenv(
-            "DATABASE_URL", "sqlite:///notes.db"
+            "DATABASE_URL",
+            "sqlite:////tmp/securenotes-dev.db"
+            if environment == "development"
+            else None
         ),
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         JWT_SECRET_KEY=os.getenv("JWT_SECRET_KEY"),
@@ -35,6 +44,9 @@ def create_app(test_config=None):
 
     if test_config:
         app.config.update(test_config)
+
+    if not app.config["SQLALCHEMY_DATABASE_URI"]:
+        raise RuntimeError("DATABASE_URL is required")
 
     if not app.config["JWT_SECRET_KEY"]:
         raise RuntimeError("JWT_SECRET_KEY is required")
