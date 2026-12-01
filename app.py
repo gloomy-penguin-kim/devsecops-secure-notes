@@ -16,6 +16,7 @@ from werkzeug.security import (
 )
 
 from models import db, User, Note
+from security_events import emit_security_event
 
 load_dotenv()
 
@@ -94,6 +95,7 @@ def create_app(test_config=None):
 
         if not isinstance(username, str) or \
                 not isinstance(password, str):
+            emit_security_event("auth.login_failed", "invalid_request")
             return jsonify(error="Invalid credentials"), 401
 
         user = User.query.filter_by(
@@ -101,6 +103,7 @@ def create_app(test_config=None):
         ).first()
 
         if not user or not check_password_hash(user.password_hash, password):
+            emit_security_event("auth.login_failed", "invalid_credentials")
             return jsonify(error="Invalid credentials"), 401
 
         token = create_access_token(identity=str(user.id))

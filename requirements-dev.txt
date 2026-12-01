@@ -1,8 +1,2 @@
-Flask
-Flask-SQLAlchemy
-Flask-JWT-Extended
-python-dotenv
-psycopg[binary]
+-r requirements.txt
 pytest
-gunicorn
-sqlalchemy   

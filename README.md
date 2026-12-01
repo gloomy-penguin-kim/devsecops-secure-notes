@@ -190,3 +190,5 @@ Risk acceptance here means *the risk is known, recorded, and scheduled for reass
 ---
 
 **Project note:** This README records an educational security architecture and the observed scan results as of **November 30, 2026**. Check the repository's current workflow files, deployment configuration, and latest scans for the precise status of individual controls. Security findings and available vendor fixes change over time.
+
+My buddy, ChatGPT6, helped prepare this README.md for me based on the repo and coursework in the repo.
