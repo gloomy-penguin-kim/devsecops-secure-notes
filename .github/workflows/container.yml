@@ -1,76 +1,44 @@
-# ChatGPT refactored and added comments throughout the document 
 
 
-# Container security and software supply chain pipeline.
-# Builds, tests, scans, signs, and attests a container image.
-# Deploy is ran last after everything else succeeds.  
+name: Build. Test, Sigh, Attest, Verify, Deploy
 
-name: Build, Scan, Sign, Attest, and Verify
-
-# Automatically execute when changes are pushed to main.
-# workflow_dispatch also allows manual execution on other branches
-# for development and security testing.
 on:
   push:
-    branches: [main]
-  workflow_dispatch:
-
-# Establish minimum default permissions for the workflow.
-# Individual jobs request additional permissions only as needed.
+    branches: [main] 
+ 
 permissions:
   contents: read
 
-jobs:
-
-  # ============================================================
-  # JOB 1: BUILD, TEST, SCAN, SIGN, AND ATTEST
-  # ============================================================
-
-  build-sign-attest:
+jobs:  
+  build-test-publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
-    # Apply the principle of least privilege.
-    permissions:
-      contents: read       # Read repository source code.
-      packages: write      # Publish images and associated artifacts to GHCR.
-      id-token: write      # Obtain OIDC tokens for keyless signing.
-      attestations: write  # Generate GitHub build provenance attestations.
-
-    # Expose the image repository and immutable digest to downstream jobs.
-    # Jobs execute on separate runners, so these values must be passed
-    # explicitly through job outputs.
+    permissions: 
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+ 
     outputs:
       image-repo: ${{ steps.image.outputs.image-repo }}
       digest: ${{ steps.image.outputs.digest }}
 
-    env:
-      # Tag each image with the Git commit SHA for traceability.
-      # The tag identifies the source revision but is still mutable.
-      # Subsequent signing and verification will use the immutable digest.
-      IMAGE: ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_SHA}
+    env: 
+      IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
 
     steps:
-
-      # 1. Retrieve the repository source code.
-      # Pin the action to a full commit SHA instead of a mutable version tag
-      # to reduce third-party action supply chain risks.
+ 
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-
-      # 2. Perform static analysis of the Dockerfile.
-      # Hadolint checks for unsafe or undesirable container build practices.
-      # A failed lint check prevents subsequent build steps from executing.
+ 
       - name: Lint Dockerfile with Hadolint
         run: |
           docker run --rm -i hadolint/hadolint < Dockerfile
-
-      # 3. Build the application container using the repository's Dockerfile.
+ 
       - name: Build image
         run: docker build -t "$IMAGE" .
-
-      # 4. Confirm that the container can start and serve HTTP requests
-      # while operating under hardened runtime restrictions.
-      # ChatGPT suggested this and I love it in here 
+ 
       - name: Smoke test container
         shell: bash
         run: |
@@ -116,17 +84,9 @@ jobs:
             http://127.0.0.1:5000/health
 
           echo ""
-          echo "Container smoke test passed"         
-
-      # 5. Scan the built image for known vulnerabilities.
-      # Mount the Docker socket so Trivy can access the locally built image.
-      #
-      # HIGH and CRITICAL vulnerabilities with available fixes
-      # cause the pipeline to fail.   
-
-      - name: Generate Trivy JSON report
-        env:
-          IMAGE: ghcr.io/gloomy-penguin-kim/devsecops-secure-notes:${GITHUB_SHA}
+          echo "Container smoke test passed"   
+                   
+      - name: Generate Trivy JSON report 
         run: |
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
@@ -184,9 +144,7 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Block fixable HIGH and CRITICAL vulnerabilities
-        env:
-          IMAGE: ghcr.io/gloomy-penguin-kim/devsecops-secure-notes:${GITHUB_SHA}
+      - name: Block fixable HIGH and CRITICAL vulnerabilities 
         run: |
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
@@ -197,13 +155,7 @@ jobs:
             --ignore-unfixed \
             --exit-code 1 \
             "$IMAGE"
-
-
-      # 6. Authenticate to GitHub Container Registry using the temporary
-      # GitHub Actions token instead of a long-lived personal access token.
-      #
-      # Pass the token through standard input rather than exposing it
-      # as a command-line argument.
+ 
       - name: Log in to GitHub Container Registry
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -211,17 +163,10 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io \
             -u "${GITHUB_ACTOR}" \
             --password-stdin
-
-      # 7. Publish the image only after linting, building, smoke testing,
-      # and vulnerability scanning have succeeded.
+ 
       - name: Push image
         run: docker push "$IMAGE"
-
-      # 8. Resolve the immutable SHA-256 digest of the published image.
-      #
-      # Container tags can be reassigned to different images.
-      # A digest identifies specific image content and allows downstream
-      # jobs to verify the exact artifact produced by this build.
+ 
       - name: Resolve immutable image digest
         id: image
         shell: bash
@@ -256,137 +201,98 @@ jobs:
           echo "IMAGE_REF=$IMAGE_REF" >> "$GITHUB_ENV"
 
           echo "Image reference: $IMAGE_REF"
+  
 
-      # 9. Install Sigstore Cosign for container image signing.
-      # Pin the installer action to a specific commit SHA.
+  sign-attest:
+    needs: build-test-publish
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write 
+      
+    env:
+      IMAGE_REF: ${{ needs.build-test-publish.outputs.image-repo }}@${{ needs.build-test-publish.outputs.digest }}
+
+    steps:
+      - name: Authenticate to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io \
+            -u "$GITHUB_ACTOR" \
+            --password-stdin
+
       - name: Install Cosign
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6
 
-      # 10. Cryptographically sign the exact image digest using keyless signing.
-      #
-      # GitHub's OIDC identity is used to obtain a short-lived signing
-      # certificate, avoiding the need to maintain a permanent private key.
-      #
-      # The signature binds the image digest to the signing identity.
       - name: Sign image by digest
         run: cosign sign --yes "$IMAGE_REF"
 
-      # 11. Generate a signed SLSA build provenance attestation.
-      #
-      # Provenance provides verifiable information about the artifact's
-      # origin, including the repository, source revision, and build workflow.
-      #
-      # The subject name and digest identify the exact artifact being attested.
-      # Publish the attestation to the container registry for verification.
-      #
-      # Provenance establishes build origin; it does not independently
-      # guarantee that the source code or build environment was safe.
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
         with:
-          subject-name: ${{ steps.image.outputs.image-repo }}
-          subject-digest: ${{ steps.image.outputs.digest }}
+          subject-name: ${{ needs.build-test-publish.outputs.image-repo }}
+          subject-digest: ${{ needs.build-test-publish.outputs.digest }}
           push-to-registry: true
 
 
-  # ============================================================
-  # JOB 2: INDEPENDENT ARTIFACT VERIFICATION
-  # ============================================================
+ 
 
   verify:
-
-    # Do not begin verification unless the build, signing,
-    # and attestation job completes successfully.
-    needs: build-sign-attest
-
-    # Execute verification on a separate runner from the build job.
+ 
+    needs: [build-test-publish, sign-attest]
+ 
     runs-on: ubuntu-latest
-
-    # Verification requires read-only permissions.
-    # This job cannot publish images or create new attestations.
+ 
     permissions:
       contents: read
       packages: read
       attestations: read
 
-    env:
-      # Reconstruct the immutable image reference using the outputs
-      # from the previous job rather than relying on a mutable tag.
-      IMAGE_REF: ${{ needs.build-sign-attest.outputs.image-repo }}@${{ needs.build-sign-attest.outputs.digest }}
-
-      # Authenticate GitHub CLI requests using the workflow token.
+    env: 
+      IMAGE_REF: ${{ needs.build-test-publish.outputs.image-repo }}@${{ needs.build-test-publish.outputs.digest }}
+ 
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
-
-      # 1. Authenticate to GHCR with read-only package permissions
-      # so the verification tools can retrieve the published artifact.
+ 
       - name: Log in to GitHub Container Registry
         run: |
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io \
+          printf '%s' "${GH_TOKEN}" | docker login ghcr.io \
             -u "${GITHUB_ACTOR}" \
-            --password-stdin
+            --password-stdin 
 
-      # 2. Verify the image's signed build provenance.
-      #
-      # Require an attestation associated with this repository
-      # and the specific trusted workflow file.
-      #
-      # An artifact manually uploaded to GHCR without an appropriate
-      # attestation will fail this check.
-      #
-      # An attestation from an unexpected signer workflow will also fail.
-      # This is the verification gate tested during Lab 10.
       - name: Verify build provenance
         run: |
           gh attestation verify "oci://${IMAGE_REF}" \
-            --repo "${{ github.repository }}" \
-            --signer-workflow "${{ github.repository }}/.github/workflows/container.yml"
-
-      # 3. Install Cosign on the independent verification runner.
-      # Tools installed in the build job do not persist between runners.
+            --repo "${GITHUB_REPOSITORY}" \
+            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/container.yml"
+ 
       - name: Install Cosign
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6
-
-      # 4. Independently verify the cryptographic image signature.
-      #
-      # Require the signing certificate to match the expected
-      # repository, workflow file, and current Git reference.
-      #
-      # Require GitHub Actions to be the OIDC identity provider.
-      #
-      # The combination of digest and identity verification prevents
-      # unsigned images or images signed by unexpected identities
-      # from passing this gate.
-      #
-      # github.ref permits manual testing on development branches.
-      # For production, verification should enforce an explicit
-      # trusted release reference, such as refs/heads/main.
+ 
       - name: Verify Cosign signature
         run: |
           cosign verify "$IMAGE_REF" \
             --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/container.yml@${GITHUB_REF}" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 
- 
-  # ============================================================
-  # JOB 3: PUBLISH VERIFIED IMAGE TO AWS ECR
-  # ============================================================
-
+  
   deploy:
-    needs: [build-sign-attest, verify]
+    needs: [build-test-publish, sign-attest, verify]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
     permissions:
       contents: read
       packages: read
-      id-token: write
+      id-token: write 
 
     env:
       AWS_REGION: us-east-1
       ECR_REPOSITORY: securenotes
-      GHCR_IMAGE: ${{ needs.build-sign-attest.outputs.image-repo }}@${{ needs.build-sign-attest.outputs.digest }}
+      GHCR_IMAGE: ${{ needs.build-test-publish.outputs.image-repo }}@${{ needs.build-test-publish.outputs.digest }}
 
     steps:
       - name: Authenticate to GHCR
@@ -397,9 +303,8 @@ jobs:
             docker login ghcr.io \
               -u "$GITHUB_ACTOR" \
               --password-stdin
-
       - name: Pull verified GHCR image
-        run: docker pull "$GHCR_IMAGE"
+        run: docker pull "${GHCR_IMAGE}"
 
       - name: Configure AWS credentials using OIDC
         uses: aws-actions/configure-aws-credentials@a7f813323b74cca5ad725a7438839cc3654d731d
@@ -412,41 +317,96 @@ jobs:
         uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783
 
       - name: Publish image to ECR
+        id: publish-ecr 
         shell: bash
         env:
           ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
         run: |
           set -euo pipefail
-
           ECR_IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY}:${GITHUB_SHA}"
-
+ 
           if aws ecr describe-images \
             --repository-name "$ECR_REPOSITORY" \
             --image-ids "imageTag=${GITHUB_SHA}" \
-            --region "$AWS_REGION" >/dev/null 2>&1; then
+            --region "$AWS_REGION" \
+            >/dev/null 2>ecr-error.log; then
 
-            echo "Image already exists in ECR. Skipping push."
+            echo "Existing ECR image found. Checking contents..."
 
-          else
+            docker pull "$ECR_IMAGE"
+
+            EXPECTED_ID=$(docker image inspect \
+              --format '{{.Id}}' "$GHCR_IMAGE")
+
+            ACTUAL_ID=$(docker image inspect \
+              --format '{{.Id}}' "$ECR_IMAGE")
+
+            if [[ "$EXPECTED_ID" != "$ACTUAL_ID" ]]; then
+              echo "::error::ECR image does not match verified GHCR image"
+              exit 1
+            fi
+
+            echo "Existing image verified. Skipping push."
+
+          elif grep -q 'ImageNotFoundException' ecr-error.log; then
+            echo "Image not found. Publishing to ECR..."
             docker tag "$GHCR_IMAGE" "$ECR_IMAGE"
             docker push "$ECR_IMAGE"
-          fi
+
+          else
+            echo "::error::ECR lookup failed"
+            cat ecr-error.log >&2
+            exit 1
+          fi 
 
           ECR_DIGEST=$(aws ecr describe-images \
-            --repository-name "$ECR_REPOSITORY" \
+            --repository-name "${ECR_REPOSITORY}" \
             --image-ids "imageTag=${GITHUB_SHA}" \
+            --region "${AWS_REGION}" \
             --query 'imageDetails[0].imageDigest' \
             --output text)
+          # Construct the immutable ECR image reference.
 
-          echo "Published image: $ECR_IMAGE"
-          echo "ECR digest: $ECR_DIGEST"
+          if [[ ! "$ECR_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Invalid ECR image digest: $ECR_DIGEST"
+            exit 1
+          fi
 
+          ECR_IMAGE_REF="${ECR_REGISTRY}/${ECR_REPOSITORY}@${ECR_DIGEST}"
+
+          # Make it available to later steps in this job.
+          echo "ECR_IMAGE_REF=${ECR_IMAGE_REF}" >> "${GITHUB_ENV}"
+
+          # Make it available as a step output.
+          echo "image-ref=${ECR_IMAGE_REF}" >> "${GITHUB_OUTPUT}"
+
+          echo "Immutable ECR image: ${ECR_IMAGE_REF}"
+
+          echo "Published image: ${ECR_IMAGE}"
+          echo "ECR digest: ${ECR_DIGEST}"
           {
             echo "### AWS ECR Publication"
             echo ""
-            echo "Verified GHCR source: \`$GHCR_IMAGE\`"
+            echo "Verified GHCR source: \`${GHCR_IMAGE}\`"
             echo ""
-            echo "ECR image: \`$ECR_IMAGE\`"
+            echo "ECR image: \`${ECR_IMAGE}\`"
             echo ""
-            echo "ECR digest: \`$ECR_DIGEST\`"
+            echo "ECR digest: \`${ECR_DIGEST}\`"
+            echo "ECR image (immutable): \`$ECR_IMAGE_REF\`" 
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # - name: Update ECS task definition image
+      #   id: ecs-task
+      #   uses: aws-actions/amazon-ecs-render-task-definition@v1
+      #   with:
+      #     task-definition: path/to/task-definition.json
+      #     container-name: securenotes
+      #     image: ${{ steps.publish-ecr.outputs.image-ref }}
+
+      # - name: Deploy to ECS
+      #   uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+      #   with:
+      #     task-definition: ${{ steps.ecs-task.outputs.task-definition }}
+      #     service: YOUR_ECS_SERVICE
+      #     cluster: YOUR_ECS_CLUSTER
+      #     wait-for-service-stability: true
