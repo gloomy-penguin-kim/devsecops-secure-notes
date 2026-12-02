@@ -44,7 +44,8 @@ def create_app(test_config=None):
         ),
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         JWT_SECRET_KEY=os.getenv("JWT_SECRET_KEY"),
-        JWT_ACCESS_TOKEN_EXPIRES=timedelta(minutes=30)
+        JWT_ACCESS_TOKEN_EXPIRES=timedelta(minutes=30),
+        MAX_CONTENT_LENGTH=64 * 1024,
     )
 
     if test_config:
@@ -54,12 +55,19 @@ def create_app(test_config=None):
         raise RuntimeError("DATABASE_URL is required")
 
     if not app.config["JWT_SECRET_KEY"]:
-        raise RuntimeError("JWT_SECRET_KEY is required")
+        raise RuntimeError("JWT_SECRET_KEY is required")    
+
+    if app.config["TESTING"]:
+        app.config["RATELIMIT_STORAGE_URI"] = "memory://"
 
 
     limiter.init_app(app)
     db.init_app(app)
     JWTManager(app)
+
+ 
+    def data_cost(): 
+        return request.content_length or 0
 
 
     @app.get("/health")
@@ -67,7 +75,7 @@ def create_app(test_config=None):
         return jsonify(status="healthy")
 
     @app.post("/register")
-    @limiter.limit("20 per hour")
+    @limiter.limit("20 per hour") 
     def register():
         data = request.get_json(silent=True)
 
