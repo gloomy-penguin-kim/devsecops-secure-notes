@@ -20,13 +20,13 @@ name: CI
 # WORKFLOW TRIGGERS
 # ------------------------------------------------------------
 on:
-  push:
-    branches: [main]
+  push: 
+    branches: ['**']
 
-  pull_request:
-    branches: [main]
-
-  workflow_dispatch: 
+  # pull_request: 
+  #   branches: [main]
+ 
+  workflow_dispatch:
 
 # Default to read-only access to repository contents.
 # Individual jobs must explicitly request additional
