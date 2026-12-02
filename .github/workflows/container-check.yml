@@ -1,0 +1,150 @@
+name: Container Check 
+
+on:
+  pull_request: 
+    branches: [main]
+  workflow_dispatch:
+ 
+permissions:
+  contents: read
+
+jobs: 
+
+  container-check:
+    runs-on: ubuntu-latest
+ 
+    permissions:
+      contents: read   
+
+    env: 
+      IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
+
+    steps:
+ 
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+ 
+      - name: Lint Dockerfile with Hadolint
+        run: |
+          docker run --rm -i hadolint/hadolint < Dockerfile
+ 
+      - name: Build image
+        run: docker build -t "$IMAGE" .
+ 
+      - name: Smoke test container
+        shell: bash
+        run: |
+          # Exit immediately on command failure, undefined variables,
+          # or failures within a pipeline.
+          set -euo pipefail
+
+          # Always print container logs and remove the test container
+          # when the shell exits, even if the smoke test fails.
+          # The "|| true" prevents cleanup errors from masking the result.
+          trap 'docker logs smoke-test || true; docker rm -f smoke-test || true' EXIT
+
+          # Run the container with security restrictions:
+          # --read-only: Prevent writes to the root filesystem.
+          # --cap-drop=ALL: Remove all Linux capabilities.
+          # --tmpfs /tmp: Provide temporary writable storage in memory.
+          #
+          # Use an in-memory SQLite database and temporary JWT secret
+          # rather than exposing production database credentials.
+          #
+          # Bind the port to localhost to limit network exposure.
+          docker run -d \
+            --name smoke-test \
+            --read-only \
+            --cap-drop=ALL \
+            --tmpfs /tmp \
+            -e DATABASE_URL="sqlite:///:memory:" \
+            -e JWT_SECRET_KEY="$(openssl rand -hex 32)" \
+            -p 127.0.0.1:5000:5000 \
+            "$IMAGE"
+
+          # Check the application's health endpoint.
+          # Retry requests to allow Gunicorn time to initialize.
+          # HTTP errors or exhausted retries cause the smoke test to fail.
+          #
+          # This confirms application startup and basic availability,
+          # not complete application or database functionality.
+          curl --fail --silent --show-error \
+            --retry 15 \
+            --retry-delay 2 \
+            --retry-all-errors \
+            --max-time 5 \
+            http://127.0.0.1:5000/health
+
+          echo ""
+          echo "Container smoke test passed"   
+                 
+  
+      - name: Generate Trivy JSON report 
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            aquasec/trivy:0.76.2 image \
+            --image-src docker \
+            --scanners vuln \
+            --severity HIGH,CRITICAL \
+            --format json \
+            --output /workspace/trivy-report.json \
+            --exit-code 0 \
+            "$IMAGE"
+
+      - name: Upload Trivy vulnerability report
+        id: upload-trivy
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: trivy-vulnerability-report
+          path: trivy-report.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Publish Trivy security summary
+        if: always()
+        env:
+          REPORT_URL: ${{ steps.upload-trivy.outputs.artifact-url }}
+        shell: bash
+        run: |
+          echo "### Trivy Container Security Report" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ ! -f trivy-report.json ]]; then
+            echo "Trivy report unavailable. Check earlier steps." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          HIGH=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "HIGH")] | length' trivy-report.json)
+          CRITICAL=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length' trivy-report.json)
+          FIXABLE=$(jq '[.Results[]?.Vulnerabilities[]? | select((.Severity == "HIGH" or .Severity == "CRITICAL") and (.FixedVersion // "") != "")] | length' trivy-report.json)
+
+          {
+            echo "| Metric | Findings |"
+            echo "|---|---:|"
+            echo "| HIGH | $HIGH |"
+            echo "| CRITICAL | $CRITICAL |"
+            echo "| With identified fixes | $FIXABLE |"
+            echo ""
+            echo "Image commit: \`${GITHUB_SHA}\`"
+            echo ""
+            echo "These are unfiltered scan counts. A passing release gate does not mean zero vulnerabilities."
+            echo ""
+            if [[ -n "$REPORT_URL" ]]; then
+              echo "[Download full Trivy JSON report]($REPORT_URL)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Block fixable HIGH and CRITICAL vulnerabilities 
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.76.2 image \
+            --image-src docker \
+            --scanners vuln \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --exit-code 1 \
+            "$IMAGE"
