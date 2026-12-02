@@ -1,17 +1,22 @@
 
 
-name: Build. Test, Sigh, Attest, Verify, Deploy
+name: Build. Test, Sign, Attest, Verify, Deploy
 
 on:
   push:
     branches: [main] 
+  workflow_dispatch:
  
 permissions:
   contents: read
+  packages: write
+  id-token: write
+  attestations: write
 
 jobs:  
-  build-test-publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+  build-test-publish: 
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
     permissions: 
@@ -210,7 +215,7 @@ jobs:
     permissions:
       contents: read
       packages: write 
-      
+
     env:
       IMAGE_REF: ${{ needs.build-test-publish.outputs.image-repo }}@${{ needs.build-test-publish.outputs.digest }}
 
@@ -236,8 +241,6 @@ jobs:
           subject-digest: ${{ needs.build-test-publish.outputs.digest }}
           push-to-registry: true
 
-
- 
 
   verify:
  

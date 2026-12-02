@@ -21,18 +21,12 @@ name: CI
 # ------------------------------------------------------------
 on:
   push:
-    # Run CI whenever code is pushed to any branch.
-    # '**' matches all branch names, including nested paths
-    # such as feature/authorization-tests.
-    branches: ['**']
-
-  pull_request:
-    # Validate proposed changes before merging into main.
-    # PR checks typically test the proposed merge result.
     branches: [main]
 
-  # Allow manual execution from GitHub's Actions tab.
-  workflow_dispatch:
+  pull_request:
+    branches: [main]
+
+  workflow_dispatch: 
 
 # Default to read-only access to repository contents.
 # Individual jobs must explicitly request additional
