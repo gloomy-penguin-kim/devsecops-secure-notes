@@ -47,7 +47,7 @@ jobs:
       # Tag each image with the Git commit SHA for traceability.
       # The tag identifies the source revision but is still mutable.
       # Subsequent signing and verification will use the immutable digest.
-      IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
+      IMAGE: ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REPOSITORY}
 
     steps:
 
@@ -126,7 +126,7 @@ jobs:
 
       - name: Generate Trivy JSON report
         env:
-          IMAGE: ghcr.io/gloomy-penguin-kim/devsecops-secure-notes:${{ github.sha }}
+          IMAGE: ghcr.io/gloomy-penguin-kim/devsecops-secure-notes:${GITHUB_SHA}
         run: |
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
@@ -186,7 +186,7 @@ jobs:
 
       - name: Block fixable HIGH and CRITICAL vulnerabilities
         env:
-          IMAGE: ghcr.io/gloomy-penguin-kim/devsecops-secure-notes:${{ github.sha }}
+          IMAGE: ghcr.io/gloomy-penguin-kim/devsecops-secure-notes:${GITHUB_SHA}
         run: |
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
@@ -209,7 +209,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$GH_TOKEN" | docker login ghcr.io \
-            -u "${{ github.actor }}" \
+            -u "${GITHUB_ACTOR}" \
             --password-stdin
 
       # 7. Publish the image only after linting, building, smoke testing,
@@ -315,7 +315,7 @@ jobs:
       IMAGE_REF: ${{ needs.build-sign-attest.outputs.image-repo }}@${{ needs.build-sign-attest.outputs.digest }}
 
       # Authenticate GitHub CLI requests using the workflow token.
-      GH_TOKEN: ${{ github.token }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
 
@@ -324,7 +324,7 @@ jobs:
       - name: Log in to GitHub Container Registry
         run: |
           printf '%s' "$GH_TOKEN" | docker login ghcr.io \
-            -u "${{ github.actor }}" \
+            -u "${GITHUB_ACTOR}" \
             --password-stdin
 
       # 2. Verify the image's signed build provenance.
@@ -365,9 +365,8 @@ jobs:
       - name: Verify Cosign signature
         run: |
           cosign verify "$IMAGE_REF" \
-            --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/container.yml@${{ github.ref }}" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/container.yml@${GITHUB_REF}" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
-
 
  
   # ============================================================
@@ -396,7 +395,7 @@ jobs:
         run: |
           printf '%s' "$GH_TOKEN" |
             docker login ghcr.io \
-              -u "${{ github.actor }}" \
+              -u "$GITHUB_ACTOR" \
               --password-stdin
 
       - name: Pull verified GHCR image
@@ -414,10 +413,12 @@ jobs:
 
       - name: Publish image to ECR
         shell: bash
+        env:
+          ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
         run: |
           set -euo pipefail
 
-          ECR_IMAGE="${{ steps.ecr-login.outputs.registry }}/${ECR_REPOSITORY}:${GITHUB_SHA}"
+          ECR_IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY}:${GITHUB_SHA}"
 
           if aws ecr describe-images \
             --repository-name "$ECR_REPOSITORY" \

@@ -18,7 +18,7 @@ jobs:
       - name: Generate SBOM
         run: |
           docker run --rm \
-            -v "${{ github.workspace }}:/src" \
+            -v "${GITHUB_WORKSPACE}:/src" \
             aquasec/trivy:0.76.2 fs \
             --format cyclonedx \
             --output /src/sbom.json /src
@@ -32,7 +32,7 @@ jobs:
       - name: Scan for critical vulnerabilities
         run: |
           docker run --rm \
-            -v "${{ github.workspace }}:/src:ro" \
+            -v "${GITHUB_WORKSPACE}:/src:ro" \
             aquasec/trivy:0.76.2 fs \
             --scanners vuln \
             --severity CRITICAL \
