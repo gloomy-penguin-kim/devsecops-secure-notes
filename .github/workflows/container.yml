@@ -47,7 +47,7 @@ jobs:
       # Tag each image with the Git commit SHA for traceability.
       # The tag identifies the source revision but is still mutable.
       # Subsequent signing and verification will use the immutable digest.
-      IMAGE: ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REPOSITORY}
+      IMAGE: ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_SHA}
 
     steps:
 

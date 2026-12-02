@@ -4,4 +4,5 @@ Flask-JWT-Extended
 python-dotenv
 psycopg[binary] 
 gunicorn
-sqlalchemy   
+sqlalchemy  
+Flask-Limiter 
