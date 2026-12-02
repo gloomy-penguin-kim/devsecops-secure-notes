@@ -224,3 +224,13 @@ WHERE schemaname = 'public'
 TRUNCATE TABLE notes, users RESTART IDENTITY;
 ```
 
+|Priority|Improvement|Why it matters|Difficulty
+|--|--|--|--|
+|1|Rate-limit registration|Prevent automated account creation and excessive password-hashing work|Easy
+|2|Limit HTTP request sizes|Prevent clients from sending enormous JSON payloads|Easy
+|3|Audit rate-limit violations|Record blocked requests in CloudWatch without exposing credentials|Easy
+|4|Production configuration validation|Refuse to start with unsafe or missing production settings|Easy–Medium
+|5|JWT revocation / logout|Allow tokens to be invalidated before their 30-minute expiration|Medium
+|6|Consistent API error handling|Return controlled JSON errors instead of leaking internal details|Medium
+|7|Authenticated ZAP testing|Test the actual running application for security weaknesses|Medium
+|8|Shared rate-limit storage|Make throttling reliable across multiple Gunicorn workers or containers|Medium

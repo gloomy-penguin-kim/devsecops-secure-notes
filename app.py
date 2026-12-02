@@ -18,7 +18,12 @@ from werkzeug.security import (
 from models import db, User, Note
 from security_events import emit_security_event
 
-load_dotenv()
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+
+limiter = Limiter(get_remote_address)
+
+load_dotenv()  
 
 
 def create_app(test_config=None): 
@@ -51,14 +56,18 @@ def create_app(test_config=None):
     if not app.config["JWT_SECRET_KEY"]:
         raise RuntimeError("JWT_SECRET_KEY is required")
 
+
+    limiter.init_app(app)
     db.init_app(app)
     JWTManager(app)
+
 
     @app.get("/health")
     def health():
         return jsonify(status="healthy")
 
     @app.post("/register")
+    @limiter.limit("20 per hour")
     def register():
         data = request.get_json(silent=True)
 
@@ -96,6 +105,7 @@ def create_app(test_config=None):
         return jsonify(id=user.id), 201
 
     @app.post("/login")
+    @limiter.limit("5 per minute")
     def login():
         data = request.get_json(silent=True)
 
