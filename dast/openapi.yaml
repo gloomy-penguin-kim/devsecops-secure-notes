@@ -1,0 +1,158 @@
+
+openapi: 3.0.3
+
+info:
+  title: SecureNotes API
+  version: 1.0.0
+  description: API security testing in an isolated Docker environment.
+
+servers:
+  - url: http://securenotes-dast:5000
+
+paths:
+  /health:
+    get:
+      summary: Application health check
+      responses:
+        "200":
+          description: Application is healthy
+
+  /register:
+    post:
+      summary: Register a user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                  minLength: 3
+                  maxLength: 80
+                  example: zap_test_user
+                password:
+                  type: string
+                  minLength: 12
+                  example: TestPassword123!
+      responses:
+        "201":
+          description: User registered
+        "400":
+          description: Invalid input
+        "409":
+          description: Username unavailable
+        "429":
+          description: Rate limit exceeded
+
+  /login:
+    post:
+      summary: Authenticate user and obtain JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                  example: zap_test_user
+                password:
+                  type: string
+                  example: TestPassword123!
+      responses:
+        "200":
+          description: JWT access token returned
+        "401":
+          description: Invalid credentials
+        "429":
+          description: Rate limit exceeded
+
+  /notes:
+    get:
+      summary: Retrieve authenticated user's notes
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: List of notes
+        "401":
+          description: Authentication required
+
+    post:
+      summary: Create a note
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content:
+                  type: string
+                  example: Disposable DAST test note
+      responses:
+        "201":
+          description: Note created
+        "400":
+          description: Invalid input
+        "401":
+          description: Authentication required
+
+  /notes/{note_id}:
+    parameters:
+      - name: note_id
+        in: path
+        required: true
+        schema:
+          type: integer
+        example: 1
+
+    put:
+      summary: Update a note owned by the authenticated user
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content:
+                  type: string
+                  example: Updated DAST test note
+      responses:
+        "200":
+          description: Note updated
+        "401":
+          description: Authentication required
+        "404":
+          description: Note not found or not owned by user
+
+    delete:
+      summary: Delete a note owned by the authenticated user
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Note deleted
+        "401":
+          description: Authentication required
+        "404":
+          description: Note not found or not owned by user
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

@@ -65,10 +65,23 @@ def create_app(test_config=None):
     db.init_app(app)
     JWTManager(app)
 
- 
-    def data_cost(): 
-        return request.content_length or 0
+    @app.after_request
+    def add_security_headers(response):
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        return response
 
+    @app.errorhandler(404)
+    @app.errorhandler(405)
+    @app.errorhandler(429)
+    def json_error(error):
+        response = error.get_response()
+        response.set_data(app.json.dumps({
+            "error": error.name,
+            "message": error.description
+        }))
+        response.content_type = "application/json"
+        return response
 
     @app.get("/health")
     def health():
