@@ -1,0 +1,691 @@
+{
+	"@programName": "ZAP",
+	"@version": "2.17.1",
+	"@generated": "Wed, 2 Dec 2026 21:43:14",
+	"created": "2026-12-02T21:43:14.254392499Z",
+	"insights":[
+		{
+			"level": "Low",
+			"reason": "Warning",
+			"site": "",
+			"key": "insight.log.error",
+			"description": "ZAP errors logged - see the zap.log file for details",
+			"statistic": "13"
+		},
+		{
+			"level": "Info",
+			"reason": "Informational",
+			"site": "",
+			"key": "insight.network.failure",
+			"description": "Percentage of network failures",
+			"statistic": "1"
+		},
+		{
+			"level": "Info",
+			"reason": "Informational",
+			"site": "http://securenotes-dast:5000",
+			"key": "insight.code.4xx",
+			"description": "Percentage of responses with status code 4xx",
+			"statistic": "99"
+		},
+		{
+			"level": "Info",
+			"reason": "Informational",
+			"site": "http://securenotes-dast:5000",
+			"key": "insight.endpoint.ctype.application/json",
+			"description": "Percentage of endpoints with content type application/json",
+			"statistic": "28"
+		},
+		{
+			"level": "Info",
+			"reason": "Informational",
+			"site": "http://securenotes-dast:5000",
+			"key": "insight.endpoint.ctype.text/html",
+			"description": "Percentage of endpoints with content type text/html",
+			"statistic": "72"
+		},
+		{
+			"level": "Info",
+			"reason": "Informational",
+			"site": "http://securenotes-dast:5000",
+			"key": "insight.endpoint.method.DELETE",
+			"description": "Percentage of endpoints with method DELETE",
+			"statistic": "8"
+		},
+		{
+			"level": "Info",
+			"reason": "Informational",
+			"site": "http://securenotes-dast:5000",
+			"key": "insight.endpoint.method.GET",
+			"description": "Percentage of endpoints with method GET",
+			"statistic": "32"
+		},
+		{
+			"level": "Info",
+			"reason": "Informational",
+			"site": "http://securenotes-dast:5000",
+			"key": "insight.endpoint.method.POST",
+			"description": "Percentage of endpoints with method POST",
+			"statistic": "52"
+		},
+		{
+			"level": "Info",
+			"reason": "Informational",
+			"site": "http://securenotes-dast:5000",
+			"key": "insight.endpoint.method.PUT",
+			"description": "Percentage of endpoints with method PUT",
+			"statistic": "8"
+		},
+		{
+			"level": "Info",
+			"reason": "Informational",
+			"site": "http://securenotes-dast:5000",
+			"key": "insight.endpoint.total",
+			"description": "Count of total endpoints",
+			"statistic": "25"
+		}
+	],
+	"site":[ 
+		{
+			"@name": "http://securenotes-dast:5000",
+			"@host": "securenotes-dast",
+			"@port": "5000",
+			"@ssl": "false",
+			"alerts": [ 
+				{
+					"pluginid": "100001",
+					"alertRef": "100001",
+					"alert": "Unexpected Content-Type was returned",
+					"name": "Unexpected Content-Type was returned",
+					"riskcode": "1",
+					"confidence": "3",
+					"riskdesc": "Low (High)",
+					"desc": "<p>A Content-Type of text/html was returned by the server.</p><p>This is not one of the types expected to be returned by an API.</p><p>Raised by the 'Alert on Unexpected Content Types' script</p>",
+					"instances":[ 
+						{
+							"id": "1047",
+							"uri": "http://securenotes-dast:5000/notes/1/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/notes\/1\/",
+							"method": "DELETE",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "11",
+							"uri": "http://securenotes-dast:5000",
+							"nodeName": "http:\/\/securenotes-dast:5000",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "1061",
+							"uri": "http://securenotes-dast:5000/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "7",
+							"uri": "http://securenotes-dast:5000/3034355314976719823",
+							"nodeName": "http:\/\/securenotes-dast:5000\/3034355314976719823",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "1191",
+							"uri": "http://securenotes-dast:5000/actuator/health",
+							"nodeName": "http:\/\/securenotes-dast:5000\/actuator\/health",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "1057",
+							"uri": "http://securenotes-dast:5000/health/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/health\/",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "1059",
+							"uri": "http://securenotes-dast:5000/notes/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/notes\/",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "9",
+							"uri": "http://securenotes-dast:5000/notes/3198890997111186733",
+							"nodeName": "http:\/\/securenotes-dast:5000\/notes\/3198890997111186733",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "770",
+							"uri": "http://securenotes-dast:5000/computeMetadata/v1/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/computeMetadata\/v1\/ ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "755",
+							"uri": "http://securenotes-dast:5000/latest/meta-data/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/latest\/meta-data\/ ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "32",
+							"uri": "http://securenotes-dast:5000/login",
+							"nodeName": "http:\/\/securenotes-dast:5000\/login ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "1045",
+							"uri": "http://securenotes-dast:5000/login/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/login\/ ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "838",
+							"uri": "http://securenotes-dast:5000/metadata/instance",
+							"nodeName": "http:\/\/securenotes-dast:5000\/metadata\/instance ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "854",
+							"uri": "http://securenotes-dast:5000/metadata/v1",
+							"nodeName": "http:\/\/securenotes-dast:5000\/metadata\/v1 ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "1055",
+							"uri": "http://securenotes-dast:5000/notes/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/notes\/ ()({content})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "788",
+							"uri": "http://securenotes-dast:5000/opc/v1/instance/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/opc\/v1\/instance\/ ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "801",
+							"uri": "http://securenotes-dast:5000/opc/v2/instance/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/opc\/v2\/instance\/ ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "859",
+							"uri": "http://securenotes-dast:5000/openstack/latest/meta_data.json",
+							"nodeName": "http:\/\/securenotes-dast:5000\/openstack\/latest\/meta_data.json ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "84",
+							"uri": "http://securenotes-dast:5000/register",
+							"nodeName": "http:\/\/securenotes-dast:5000\/register ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "1053",
+							"uri": "http://securenotes-dast:5000/register/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/register\/ ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						},
+						{
+							"id": "1049",
+							"uri": "http://securenotes-dast:5000/notes/1/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/notes\/1\/ ()({content})",
+							"method": "PUT",
+							"param": "",
+							"attack": "",
+							"evidence": "text/html",
+							"otherinfo": ""
+						}
+					],
+					"count": "21",
+					"systemic": false,
+					"solution": "",
+					"otherinfo": "",
+					"reference": "",
+					"cweid": "-1",
+					"wascid": "-1",
+					"sourceid": "657"
+				},
+				{
+					"pluginid": "10021",
+					"alertRef": "10021",
+					"alert": "X-Content-Type-Options Header Missing",
+					"name": "X-Content-Type-Options Header Missing",
+					"riskcode": "1",
+					"confidence": "2",
+					"riskdesc": "Low (Medium)",
+					"desc": "<p>The Anti-MIME-Sniffing header X-Content-Type-Options was not set to 'nosniff'. This allows older versions of Internet Explorer and Chrome to perform MIME-sniffing on the response body, potentially causing the response body to be interpreted and displayed as a content type other than the declared content type. Current (early 2014) and legacy versions of Firefox will use the declared content type (if one is set), rather than performing MIME-sniffing.</p>",
+					"instances":[ 
+						{
+							"id": "53",
+							"uri": "http://securenotes-dast:5000/health",
+							"nodeName": "http:\/\/securenotes-dast:5000\/health",
+							"method": "GET",
+							"param": "x-content-type-options",
+							"attack": "",
+							"evidence": "",
+							"otherinfo": "This issue still applies to error type pages (401, 403, 500, etc.) as those pages are often still affected by injection issues, in which case there is still concern for browsers sniffing pages away from their actual content type.\nAt \"High\" threshold this scan rule will not alert on client or server error responses."
+						}
+					],
+					"count": "1",
+					"systemic": false,
+					"solution": "<p>Ensure that the application/web server sets the Content-Type header appropriately, and that it sets the X-Content-Type-Options header to 'nosniff' for all web pages.</p><p>If possible, ensure that the end user uses a standards-compliant and modern web browser that does not perform MIME-sniffing at all, or that can be directed by the web application/web server to not perform MIME-sniffing.</p>",
+					"otherinfo": "<p>This issue still applies to error type pages (401, 403, 500, etc.) as those pages are often still affected by injection issues, in which case there is still concern for browsers sniffing pages away from their actual content type.</p><p>At \"High\" threshold this scan rule will not alert on client or server error responses.</p>",
+					"reference": "<p>https://learn.microsoft.com/en-us/previous-versions/windows/internet-explorer/ie-developer/compatibility/gg622941(v=vs.85)</p><p>https://owasp.org/www-community/Security_Headers</p>",
+					"cweid": "693",
+					"wascid": "15",
+					"sourceid": "1"
+				},
+				{
+					"pluginid": "100000",
+					"alertRef": "100000-1",
+					"alert": "A Client Error response code was returned by the server",
+					"name": "A Client Error response code was returned by the server",
+					"riskcode": "0",
+					"confidence": "3",
+					"riskdesc": "Informational (High)",
+					"desc": "<p>A response code of 401 was returned by the server.</p><p>This may indicate that the application is failing to handle unexpected input correctly.</p><p>Raised by the 'Alert on HTTP Response Code Error' script</p>",
+					"instances":[ 
+						{
+							"id": "5",
+							"uri": "http://securenotes-dast:5000/notes/1",
+							"nodeName": "http:\/\/securenotes-dast:5000\/notes\/1",
+							"method": "DELETE",
+							"param": "",
+							"attack": "",
+							"evidence": "401",
+							"otherinfo": ""
+						},
+						{
+							"id": "1046",
+							"uri": "http://securenotes-dast:5000/notes/1/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/notes\/1\/",
+							"method": "DELETE",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "10",
+							"uri": "http://securenotes-dast:5000",
+							"nodeName": "http:\/\/securenotes-dast:5000",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "1060",
+							"uri": "http://securenotes-dast:5000/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "6",
+							"uri": "http://securenotes-dast:5000/3034355314976719823",
+							"nodeName": "http:\/\/securenotes-dast:5000\/3034355314976719823",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "1190",
+							"uri": "http://securenotes-dast:5000/actuator/health",
+							"nodeName": "http:\/\/securenotes-dast:5000\/actuator\/health",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "1056",
+							"uri": "http://securenotes-dast:5000/health/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/health\/",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "2",
+							"uri": "http://securenotes-dast:5000/notes",
+							"nodeName": "http:\/\/securenotes-dast:5000\/notes",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "401",
+							"otherinfo": ""
+						},
+						{
+							"id": "1058",
+							"uri": "http://securenotes-dast:5000/notes/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/notes\/",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "8",
+							"uri": "http://securenotes-dast:5000/notes/3198890997111186733",
+							"nodeName": "http:\/\/securenotes-dast:5000\/notes\/3198890997111186733",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "405",
+							"otherinfo": ""
+						},
+						{
+							"id": "769",
+							"uri": "http://securenotes-dast:5000/computeMetadata/v1/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/computeMetadata\/v1\/ ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "754",
+							"uri": "http://securenotes-dast:5000/latest/meta-data/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/latest\/meta-data\/ ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "1",
+							"uri": "http://securenotes-dast:5000/login",
+							"nodeName": "http:\/\/securenotes-dast:5000\/login ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "401",
+							"otherinfo": ""
+						},
+						{
+							"id": "31",
+							"uri": "http://securenotes-dast:5000/login",
+							"nodeName": "http:\/\/securenotes-dast:5000\/login ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "429",
+							"otherinfo": ""
+						},
+						{
+							"id": "1044",
+							"uri": "http://securenotes-dast:5000/login/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/login\/ ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "837",
+							"uri": "http://securenotes-dast:5000/metadata/instance",
+							"nodeName": "http:\/\/securenotes-dast:5000\/metadata\/instance ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "853",
+							"uri": "http://securenotes-dast:5000/metadata/v1",
+							"nodeName": "http:\/\/securenotes-dast:5000\/metadata\/v1 ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "3",
+							"uri": "http://securenotes-dast:5000/notes",
+							"nodeName": "http:\/\/securenotes-dast:5000\/notes ()({content})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "401",
+							"otherinfo": ""
+						},
+						{
+							"id": "1052",
+							"uri": "http://securenotes-dast:5000/notes/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/notes\/ ()({content})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "787",
+							"uri": "http://securenotes-dast:5000/opc/v1/instance/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/opc\/v1\/instance\/ ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "800",
+							"uri": "http://securenotes-dast:5000/opc/v2/instance/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/opc\/v2\/instance\/ ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "858",
+							"uri": "http://securenotes-dast:5000/openstack/latest/meta_data.json",
+							"nodeName": "http:\/\/securenotes-dast:5000\/openstack\/latest\/meta_data.json ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "0",
+							"uri": "http://securenotes-dast:5000/register",
+							"nodeName": "http:\/\/securenotes-dast:5000\/register ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "400",
+							"otherinfo": ""
+						},
+						{
+							"id": "60",
+							"uri": "http://securenotes-dast:5000/register",
+							"nodeName": "http:\/\/securenotes-dast:5000\/register ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "409",
+							"otherinfo": ""
+						},
+						{
+							"id": "83",
+							"uri": "http://securenotes-dast:5000/register",
+							"nodeName": "http:\/\/securenotes-dast:5000\/register ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "429",
+							"otherinfo": ""
+						},
+						{
+							"id": "1050",
+							"uri": "http://securenotes-dast:5000/register/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/register\/ ()({username,password})",
+							"method": "POST",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						},
+						{
+							"id": "4",
+							"uri": "http://securenotes-dast:5000/notes/1",
+							"nodeName": "http:\/\/securenotes-dast:5000\/notes\/1 ()({content})",
+							"method": "PUT",
+							"param": "",
+							"attack": "",
+							"evidence": "401",
+							"otherinfo": ""
+						},
+						{
+							"id": "1048",
+							"uri": "http://securenotes-dast:5000/notes/1/",
+							"nodeName": "http:\/\/securenotes-dast:5000\/notes\/1\/ ()({content})",
+							"method": "PUT",
+							"param": "",
+							"attack": "",
+							"evidence": "404",
+							"otherinfo": ""
+						}
+					],
+					"count": "28",
+					"systemic": false,
+					"solution": "",
+					"otherinfo": "",
+					"reference": "",
+					"cweid": "388",
+					"wascid": "20",
+					"sourceid": "9"
+				},
+				{
+					"pluginid": "10111",
+					"alertRef": "10111",
+					"alert": "Authentication Request Identified",
+					"name": "Authentication Request Identified",
+					"riskcode": "0",
+					"confidence": "3",
+					"riskdesc": "Informational (High)",
+					"desc": "<p>The given request has been identified as an authentication request. The 'Other Info' field contains a set of key=value lines which identify any relevant fields. If the request is in a context which has an Authentication Method set to \"Auto-Detect\" then this rule will change the authentication to match the request identified.</p>",
+					"instances":[ 
+						{
+							"id": "223",
+							"uri": "http://securenotes-dast:5000/login",
+							"nodeName": "http:\/\/securenotes-dast:5000\/login ()({username,password})",
+							"method": "POST",
+							"param": "username",
+							"attack": "",
+							"evidence": "password",
+							"otherinfo": "userParam=username\nuserValue=zap_test_user\npasswordParam=password"
+						}
+					],
+					"count": "1",
+					"systemic": false,
+					"solution": "<p>This is an informational alert rather than a vulnerability and so there is nothing to fix.</p>",
+					"otherinfo": "<p>userParam=username</p><p>userValue=zap_test_user</p><p>passwordParam=password</p>",
+					"reference": "<p>https://www.zaproxy.org/docs/desktop/addons/authentication-helper/auth-req-id/</p>",
+					"cweid": "-1",
+					"wascid": "-1",
+					"sourceid": "4"
+				}
+			]
+		}
+	],
+	"sequences":[
+	]
+
+}
