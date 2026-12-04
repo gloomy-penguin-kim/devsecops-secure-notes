@@ -295,7 +295,7 @@ jobs:
 
   
   publish-ecr:
-    needs: [build-test-publish, sign-attest, verify]
+    needs: [build-scan-publish, sign-attest, verify]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
@@ -307,7 +307,7 @@ jobs:
     env:
       AWS_REGION: us-east-1
       ECR_REPOSITORY: securenotes
-      GHCR_IMAGE: ${{ needs.build-test-publish.outputs.image-repo }}@${{ needs.build-test-publish.outputs.digest }}
+      GHCR_IMAGE: ${{ needs.build-scan-publish.outputs.image-repo }}@${{ needs.build-scan-publish.outputs.digest }}
 
     steps:
       - name: Authenticate to GHCR
