@@ -1,6 +1,6 @@
 
 
-name: Build. Test, Sign, Attest, Verify, Deploy
+name: Build. Scan, Sign, Attest, Verify, Publish to ECR
 
 on:
   push:
@@ -15,7 +15,7 @@ permissions:
 
 jobs:  
 
-  build-test-publish: 
+  build-scan-publish: 
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
@@ -209,7 +209,7 @@ jobs:
   
 
   sign-attest:
-    needs: build-test-publish
+    needs: build-scan-publish
     runs-on: ubuntu-latest
 
     permissions:
@@ -219,7 +219,7 @@ jobs:
       attestations: write
 
     env:
-      IMAGE_REF: ${{ needs.build-test-publish.outputs.image-repo }}@${{ needs.build-test-publish.outputs.digest }}
+      IMAGE_REF: ${{ needs.build-scan-publish.outputs.image-repo }}@${{ needs.build-scan-publish.outputs.digest }}
 
     steps:
       - name: Authenticate to GHCR
@@ -249,14 +249,14 @@ jobs:
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
         with:
-          subject-name: ${{ needs.build-test-publish.outputs.image-repo }}
-          subject-digest: ${{ needs.build-test-publish.outputs.digest }}
+          subject-name: ${{ needs.build-scan-publish.outputs.image-repo }}
+          subject-digest: ${{ needs.build-scan-publish.outputs.digest }}
           push-to-registry: true
 
 
   verify:
  
-    needs: [build-test-publish, sign-attest]
+    needs: [build-scan-publish, sign-attest]
  
     runs-on: ubuntu-latest
  
@@ -266,7 +266,7 @@ jobs:
       attestations: read
 
     env: 
-      IMAGE_REF: ${{ needs.build-test-publish.outputs.image-repo }}@${{ needs.build-test-publish.outputs.digest }}
+      IMAGE_REF: ${{ needs.build-scan-publish.outputs.image-repo }}@${{ needs.build-scan-publish.outputs.digest }}
  
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -294,7 +294,7 @@ jobs:
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 
   
-  deploy:
+  publish-ecr:
     needs: [build-test-publish, sign-attest, verify]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
