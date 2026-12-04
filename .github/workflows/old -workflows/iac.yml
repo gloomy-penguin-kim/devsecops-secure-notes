@@ -1,5 +1,3 @@
-# ChatGPT refactored and added comments throughout the document 
-
 name: IaC Policy Check
 
 on:

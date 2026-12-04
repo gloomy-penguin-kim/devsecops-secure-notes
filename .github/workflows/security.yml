@@ -1,11 +1,16 @@
 
 name: SecureNotes Security Validation
 
+
 on:
+  push:
+    branches-ignore:
+      - main
+      - 'dependabot/**'
+
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
+
   workflow_dispatch:
 
 permissions:
@@ -53,7 +58,8 @@ jobs:
           --error .
 
   sca:
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'push' }}
+    runs-on: ubuntu-latest 
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,6 +88,7 @@ jobs:
             --exit-code 1 /src
 
   iac-policy:
+    if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-latest
 
     defaults:
@@ -172,6 +179,7 @@ jobs:
             'data.main.deny[_]'
 
   container-check:
+    if: ${{ github.event_name != 'push' }}
     needs: [pytest, semgrep, sca, iac-policy]
     runs-on: ubuntu-latest 
  
@@ -314,6 +322,7 @@ jobs:
   dast:
     needs: container-check
     runs-on: ubuntu-latest 
+    if: ${{ github.event_name != 'push' }}
 
     steps:
       - name: Checkout repository
@@ -372,7 +381,7 @@ jobs:
 
 
   security-gate:
-    if: ${{ always() }}
+    if: ${{ always() && github.event_name == 'pull_request' }} 
     needs:
       - pytest 
       - semgrep
