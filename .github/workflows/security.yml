@@ -1,0 +1,390 @@
+
+name: SecureNotes Security Validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+
+  pytest:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Check Python syntax
+        run: python -m compileall app.py models.py
+ 
+      - name: Run tests
+        run: python -m pytest -v
+
+  semgrep:
+    runs-on: ubuntu-latest
+
+    container:
+      image: semgrep/semgrep
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Run Semgrep
+        run: >
+          semgrep
+          --config auto
+          --config .semgrep/custom-rules.yml
+          --error .
+
+  sca:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Generate SBOM
+        run: |
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/src" \
+            aquasec/trivy:0.76.2 fs \
+            --format cyclonedx \
+            --output /src/sbom.json /src
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom.json
+
+      - name: Scan for critical vulnerabilities
+        run: |
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/src:ro" \
+            aquasec/trivy:0.76.2 fs \
+            --scanners vuln \
+            --severity CRITICAL \
+            --exit-code 1 /src
+
+  iac-policy:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: infrastructure
+
+    steps:
+      # 1. Retrieve the repository source code.
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      # 2. Install Terraform using a fixed version.
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: "1.17.2"
+          terraform_wrapper: false
+
+      # 3. Initialize the required Terraform providers.
+      - name: Terraform init
+        run: terraform init -input=false -lockfile=readonly
+
+      # 4. Validate Terraform syntax and configuration.
+      - name: Terraform validate
+        run: terraform validate
+
+      # 5. Install Python for Checkov.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+
+      # 6. Install the tested Checkov version.
+      - name: Install Checkov
+        run: python -m pip install checkov==3.4.11
+
+      # 7. Scan Terraform for known security misconfigurations.
+      # Noncompliant infrastructure causes the job to fail.
+      - name: Run Checkov
+        run: |
+          python -m checkov.main -d . \
+            --framework terraform \
+            --compact
+
+      # 8. Generate a speculative Terraform plan.
+      # No real AWS credentials are provided.
+      - name: Terraform plan
+        env:
+          AWS_ACCESS_KEY_ID: mock_access_key
+          AWS_SECRET_ACCESS_KEY: mock_secret_key
+          AWS_EC2_METADATA_DISABLED: "true"
+        run: |
+          terraform plan \
+            -input=false \
+            -refresh=false \
+            -var="ci_mode=true" \
+            -out=tfplan.binary
+
+      # 9. Convert the binary plan to machine-readable JSON.
+      - name: Convert plan to JSON
+        run: terraform show -json tfplan.binary > tfplan.json
+
+      # 10. Install Open Policy Agent.
+      - name: Set up OPA
+        uses: open-policy-agent/setup-opa@b2b258e089860efaadaaf71bf6e3aecb4a3eeff1
+        with:
+          version: "1.23.0"
+
+      # 11. Validate the custom Rego policy.
+      - name: Validate Rego policy
+        run: opa check policy.rego
+
+      # 12. Enforce the custom infrastructure policy.
+      #
+      # Exit 0: No policy violations.
+      # Exit 1: Policy violations detected.
+      #
+      # A failed policy check blocks the CI job.
+      - name: Run OPA policy check
+        run: |
+          opa eval \
+            --fail-defined \
+            --data policy.rego \
+            --input tfplan.json \
+            --format pretty \
+            'data.main.deny[_]'
+
+  container-check:
+    needs: [pytest, semgrep, sca, iac-policy]
+    runs-on: ubuntu-latest 
+ 
+    permissions:
+      contents: read   
+
+    env: 
+      IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
+
+    steps:
+ 
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 
+ 
+      - name: Lint Dockerfile with Hadolint
+        run: |
+          docker run --rm -i hadolint/hadolint < Dockerfile
+ 
+      - name: Build image
+        run: docker build -t "$IMAGE" .
+ 
+      - name: Smoke test container
+        shell: bash
+        run: |
+          # Exit immediately on command failure, undefined variables,
+          # or failures within a pipeline.
+          set -euo pipefail
+
+          # Always print container logs and remove the test container
+          # when the shell exits, even if the smoke test fails.
+          # The "|| true" prevents cleanup errors from masking the result.
+          trap 'docker logs smoke-test || true; docker rm -f smoke-test || true' EXIT
+
+          # Run the container with security restrictions:
+          # --read-only: Prevent writes to the root filesystem.
+          # --cap-drop=ALL: Remove all Linux capabilities.
+          # --tmpfs /tmp: Provide temporary writable storage in memory.
+          #
+          # Use an in-memory SQLite database and temporary JWT secret
+          # rather than exposing production database credentials.
+          #
+          # Bind the port to localhost to limit network exposure.
+          docker run -d \
+            --name smoke-test \
+            --read-only \
+            --cap-drop=ALL \
+            --tmpfs /tmp \
+            -e DATABASE_URL="sqlite:///:memory:" \
+            -e JWT_SECRET_KEY="$(openssl rand -hex 32)" \
+            -p 127.0.0.1:5000:5000 \
+            "$IMAGE"
+
+          # Check the application's health endpoint.
+          # Retry requests to allow Gunicorn time to initialize.
+          # HTTP errors or exhausted retries cause the smoke test to fail.
+          #
+          # This confirms application startup and basic availability,
+          # not complete application or database functionality.
+          curl --fail --silent --show-error \
+            --retry 15 \
+            --retry-delay 2 \
+            --retry-all-errors \
+            --max-time 5 \
+            http://127.0.0.1:5000/health
+
+          echo ""
+          echo "Container smoke test passed"   
+                 
+  
+      - name: Generate Trivy JSON report 
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            aquasec/trivy:0.76.2 image \
+            --image-src docker \
+            --scanners vuln \
+            --severity HIGH,CRITICAL \
+            --format json \
+            --output /workspace/trivy-report.json \
+            --exit-code 0 \
+            "$IMAGE"
+
+      - name: Upload Trivy vulnerability report
+        id: upload-trivy
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: trivy-vulnerability-report
+          path: trivy-report.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Publish Trivy security summary
+        if: always()
+        env:
+          REPORT_URL: ${{ steps.upload-trivy.outputs.artifact-url }}
+        shell: bash
+        run: |
+          echo "### Trivy Container Security Report" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ ! -f trivy-report.json ]]; then
+            echo "Trivy report unavailable. Check earlier steps." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          HIGH=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "HIGH")] | length' trivy-report.json)
+          CRITICAL=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length' trivy-report.json)
+          FIXABLE=$(jq '[.Results[]?.Vulnerabilities[]? | select((.Severity == "HIGH" or .Severity == "CRITICAL") and (.FixedVersion // "") != "")] | length' trivy-report.json)
+
+          {
+            echo "| Metric | Findings |"
+            echo "|---|---:|"
+            echo "| HIGH | $HIGH |"
+            echo "| CRITICAL | $CRITICAL |"
+            echo "| With identified fixes | $FIXABLE |"
+            echo ""
+            echo "Image commit: \`${GITHUB_SHA}\`"
+            echo ""
+            echo "These are unfiltered scan counts. A passing release gate does not mean zero vulnerabilities."
+            echo ""
+            if [[ -n "$REPORT_URL" ]]; then
+              echo "[Download full Trivy JSON report]($REPORT_URL)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Block fixable HIGH and CRITICAL vulnerabilities 
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.76.2 image \
+            --image-src docker \
+            --scanners vuln \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --exit-code 1 \
+            "$IMAGE"
+
+  dast:
+    needs: container-check
+    runs-on: ubuntu-latest 
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Build SecureNotes
+        run: docker build -t securenotes:dast .
+
+      - name: Start SecureNotes
+        run: |
+          docker network create dast-network
+
+          docker run -d \
+            --name securenotes-dast \
+            --network dast-network \
+            -p 127.0.0.1:5000:5000 \
+            -e APP_ENV=development \
+            -e DATABASE_URL=sqlite:////tmp/securenotes-dast.db \
+            -e JWT_SECRET_KEY="$(openssl rand -hex 32)" \
+            securenotes:dast
+
+      - name: Initialize database
+        run: |
+          docker exec securenotes-dast \
+            flask --app app:create_app init-db
+
+      - name: Wait for application
+        run: |
+          timeout 60 bash -c \
+            'until curl -fsS http://localhost:5000/health; do sleep 2; done'
+
+      - name: Prepare report directory
+        run: |
+          mkdir -p reports
+          chmod 777 reports
+
+      - name: Run ZAP baseline
+        run: |
+          docker run --rm \
+            --network dast-network \
+            -v "${PWD}/reports:/zap/wrk/:rw" \
+            zaproxy/zap-stable \
+            zap-baseline.py \
+            -t http://securenotes-dast:5000 \
+            -r zap-report.html \
+            -I
+
+      - name: Upload ZAP report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: zap-report
+          path: reports/zap-report.html
+          if-no-files-found: warn
+          retention-days: 14
+
+
+  security-gate:
+    if: ${{ always() }}
+    needs:
+      - pytest 
+      - semgrep
+      - sca
+      - iac-policy
+      - container-check
+      - dast
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify security checks
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" |
+            jq -e 'all(.[]; .result == "success")'
