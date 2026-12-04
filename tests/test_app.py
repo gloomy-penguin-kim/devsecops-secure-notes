@@ -31,7 +31,7 @@ def test_register():
 
         with app.test_client() as client:
             response = client.post("/register", json={
-                "username": "alice",
+                "username": "test_register",
                 "password": "local-test-password"
             })
 
@@ -39,42 +39,7 @@ def test_register():
             assert "id" in response.json
 
             user = User.query.filter_by(
-                username="alice"
-            ).first()
-
-            assert user is not None
-            assert user.id == response.json["id"]
-
-            # Verify that the password is not stored in plaintext
-            assert user.password_hash != "local-test-password"
-
-            # Verify that the password hash is valid
-            assert check_password_hash( 
-                user.password_hash, 
-                "local-test-password"
-                )
-
-def test_create_note():   
-    app = create_app({
-        "TESTING": True,
-        "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "JWT_SECRET_KEY": "test-only-key-not-for-production"
-    })
-
-    with app.app_context():
-        db.create_all()
-
-        with app.test_client() as client:
-            response = client.post("/register", json={
-                "username": "alice",
-                "password": "local-test-password"
-            })
-
-            assert response.status_code == 201
-            assert "id" in response.json
-
-            user = User.query.filter_by(
-                username="alice"
+                username="test_register"
             ).first()
 
             assert user is not None
@@ -101,7 +66,7 @@ def test_login():
 
         with app.test_client() as client:
             credentials = {
-                "username": "alice",
+                "username": "test_login",
                 "password": "local-test-password"
             }
 
@@ -124,7 +89,7 @@ def test_login():
             assert decoded["sub"] == str(registered.json["id"])
             assert decoded["type"] == "access"
 
-def test_create_note2():
+def test_create_note():
     app = create_app({
         "TESTING": True,
         "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
@@ -136,7 +101,7 @@ def test_create_note2():
 
         with app.test_client() as client:
             credentials = {
-                "username": "alice",
+                "username": "test_create_note2",
                 "password": "local-test-password"
             }
 

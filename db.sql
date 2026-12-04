@@ -20,3 +20,4 @@ CREATE TABLE IF NOT EXISTS notes (
 
 CREATE INDEX IF NOT EXISTS ix_notes_user_id
     ON notes (user_id);
+

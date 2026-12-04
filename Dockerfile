@@ -16,12 +16,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Install certificates and patch libzstd1
+# Install certificates and patched Debian security packages
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates=20250419+deb13u1 \
         libzstd1=1.5.7+dfsg-1+deb13u1 \
-    && rm -rf /var/lib/apt/lists/*
+        openssl=3.5.10-1~deb13u1 \
+        libssl3t64=3.5.10-1~deb13u1 \
+        openssl-provider-legacy=3.5.10-1~deb13u1 \
+    && rm -rf /var/lib/apt/lists/*    
 
 # Create unprivileged application user
 RUN groupadd --gid 1001 appgroup \

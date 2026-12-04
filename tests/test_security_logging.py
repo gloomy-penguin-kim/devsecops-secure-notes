@@ -7,23 +7,14 @@ from app import create_app
 from models import db
 
 
-def test_failed_login_emits_safe_json_event(monkeypatch):
+def test_failed_login_emits_safe_json_event(monkeypatch, client):
     recorded = []
     monkeypatch.setattr(security_events.security_logger, "warning", recorded.append)
-
-    app = create_app({
-        "TESTING": True,
-        "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "JWT_SECRET_KEY": "test-only-key-not-for-production",
+ 
+    response = client.post("/login", json={
+        "username": "somebody",
+        "password": "top-secret-test-password",
     })
-
-    with app.app_context():
-        db.create_all()
-        with app.test_client() as client:
-            response = client.post("/login", json={
-                "username": "somebody",
-                "password": "top-secret-test-password",
-            })
 
     assert response.status_code == 401
     assert len(recorded) == 1
@@ -36,20 +27,11 @@ def test_failed_login_emits_safe_json_event(monkeypatch):
     assert "somebody" not in recorded[0]
 
 
-def test_malformed_login_emits_safe_json_event(monkeypatch):
+def test_malformed_login_emits_safe_json_event(monkeypatch, client):
     recorded = []
     monkeypatch.setattr(security_events.security_logger, "warning", recorded.append)
 
-    app = create_app({
-        "TESTING": True,
-        "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "JWT_SECRET_KEY": "test-only-key-not-for-production",
-    })
-
-    with app.app_context():
-        db.create_all()
-        with app.test_client() as client:
-            response = client.post("/login", json={"username": 42, "password": None})
+    response = client.post("/login", json={"username": 42, "password": None})
 
     assert response.status_code == 401
     assert len(recorded) == 1

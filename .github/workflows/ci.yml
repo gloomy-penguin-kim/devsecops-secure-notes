@@ -1,87 +1,38 @@
 # ChatGPT refactored and added comments throughout the document 
 
-
-# ============================================================
-# SECURENOTES: CONTINUOUS INTEGRATION (CI)
-# ============================================================
-#
-# Validates application code through syntax checks and pytest.
-# Runs on branch pushes, pull requests targeting main, or
-# manual execution.
-#
-# The deployment job only runs after successful tests AND
-# a push to main. It verifies AWS authentication through OIDC
-# but does not deploy the application.
-# ============================================================
-
 name: CI
 
-# ------------------------------------------------------------
-# WORKFLOW TRIGGERS
-# ------------------------------------------------------------
 on:
   push: 
     branches: ['**']
-
-  # pull_request: 
-  #   branches: [main]
- 
+  pull_request: 
+    branches: [main]
   workflow_dispatch:
 
-# Default to read-only access to repository contents.
-# Individual jobs must explicitly request additional
-# permissions when necessary.
 permissions:
   contents: read
 
 jobs:
 
-  # ==========================================================
-  # JOB 1: BUILD AND TEST
-  # ==========================================================
   build-test:
-    # Execute on a GitHub-hosted Linux runner.
     runs-on: ubuntu-latest
 
     steps:
-      # Retrieve repository source code.
-      #
-      # Actions are pinned to full commit SHAs to reduce
-      # supply-chain risks associated with mutable version tags.
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Install the Python version used by this CI workflow.
-      #
-      # Dependency caching speeds up subsequent workflow runs
-      # by reusing previously downloaded pip packages.
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
           cache: 'pip'
 
-      # Install the application and testing dependencies.
-      #
-      # requirements-dev.txt includes the dependencies needed
-      # to run pytest and the application under test.
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
-      # Check Python syntax without running the application.
-      #
-      # Syntax errors cause this step to fail, preventing
-      # the test job from continuing.
       - name: Check Python syntax
         run: python -m compileall app.py models.py
-
-      # Execute automated unit and integration-style tests.
-      #
-      # These include application behavior, authentication,
-      # security logging, and authorization regression tests.
-      #
-      # pytest returns a nonzero exit code when tests fail,
-      # causing the job to fail.
+ 
       - name: Run tests
         run: python -m pytest -v
  
