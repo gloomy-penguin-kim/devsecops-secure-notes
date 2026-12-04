@@ -1,21 +1,25 @@
 
 import os
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request
 from flask_jwt_extended import (
     JWTManager,
     create_access_token,
-    jwt_required,
-    get_jwt_identity
+    jwt_required, 
+    get_jwt_identity,
+    get_jwt
 )
+
+from werkzeug.exceptions import HTTPException
 from werkzeug.security import (
     generate_password_hash,
     check_password_hash
 )
 
-from models import db, User, Note
+from models import db, User, Note, RevokedToken
 from security_events import emit_security_event
 
 from flask_limiter import Limiter
@@ -46,6 +50,10 @@ def create_app(test_config=None):
         JWT_SECRET_KEY=os.getenv("JWT_SECRET_KEY"),
         JWT_ACCESS_TOKEN_EXPIRES=timedelta(minutes=30),
         MAX_CONTENT_LENGTH=64 * 1024,
+        SQLALCHEMY_ENGINE_OPTIONS={
+            "pool_pre_ping": True,
+            "pool_recycle": 300
+        },
     )
 
     if test_config:
@@ -60,10 +68,17 @@ def create_app(test_config=None):
     if app.config["TESTING"]:
         app.config["RATELIMIT_STORAGE_URI"] = "memory://"
 
-
     limiter.init_app(app)
     db.init_app(app)
-    JWTManager(app)
+    jwt = JWTManager(app)
+
+    @jwt.token_in_blocklist_loader
+    def is_token_revoked(jwt_header, jwt_payload):
+        jti = jwt_payload["jti"]
+
+        return db.session.get(
+            RevokedToken, jti
+        ) is not None
 
     @app.after_request
     def add_security_headers(response):
@@ -71,17 +86,46 @@ def create_app(test_config=None):
         response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
         return response
 
-    @app.errorhandler(404)
-    @app.errorhandler(405)
-    @app.errorhandler(429)
-    def json_error(error):
-        response = error.get_response()
-        response.set_data(app.json.dumps({
-            "error": error.name,
-            "message": error.description
-        }))
-        response.content_type = "application/json"
-        return response
+    # Database operational failures
+    @app.errorhandler(OperationalError)
+    def handle_database_unavailable(error):
+        db.session.rollback()
+        app.logger.exception("Database operational failure")
+
+        return jsonify(
+            error="Service Unavailable",
+            message="The database is temporarily unavailable. "
+                    "Please try again later."
+        ), 503
+
+    # Other database errors
+    @app.errorhandler(SQLAlchemyError)
+    def handle_database_error(error):
+        db.session.rollback()
+        app.logger.exception("Database error")
+
+        return jsonify(
+            error="Internal Server Error",
+            message="A database operation could not be completed."
+        ), 500
+
+    # HTTP errors: 400, 404, 405, 422, 429, etc.
+    @app.errorhandler(HTTPException)
+    def handle_http_error(error):
+        return jsonify(
+            error=error.name,
+            message=error.description
+        ), error.code
+
+    # Any other unexpected application error
+    @app.errorhandler(Exception)
+    def handle_unexpected_error(error):
+        app.logger.exception("Unhandled application error")
+
+        return jsonify(
+            error="Internal Server Error",
+            message="An unexpected server error occurred."
+        ), 500
 
     @app.get("/health")
     def health():
@@ -224,6 +268,24 @@ def create_app(test_config=None):
         db.session.commit()
 
         return "", 204
+    
+    @app.delete("/logout")
+    @jwt_required()
+    def logout():
+        token = get_jwt()
+
+        revoked_token = RevokedToken(
+            jti=token["jti"],
+            expires_at=datetime.fromtimestamp(
+                token["exp"],
+                tz=timezone.utc
+            )
+        )
+
+        db.session.add(revoked_token)
+        db.session.commit()
+
+        return jsonify(message="Logged out"), 200
 
     @app.cli.command("init-db")
     def init_db():

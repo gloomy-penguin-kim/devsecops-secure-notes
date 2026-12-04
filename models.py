@@ -39,4 +39,21 @@ class Note(db.Model):
             "id": self.id,
             "content": self.content,
             "created_at": self.created_at.isoformat()
-        }
+        } 
+
+class RevokedToken(db.Model):
+    __tablename__ = "revoked_tokens"
+
+    jti = db.Column(db.String(36), primary_key=True)
+
+    revoked_at = db.Column(
+        db.DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False
+    )
+
+    expires_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        index=True
+    )

@@ -1285,3 +1285,7 @@ finally:
 Output from the **CloudWatch** logs after the test had ran: 
 
 ![Fargate to Neon, end-to-end](images/aws_deployment/36_fargate_neon_end_to_end.png)
+
+#### **`tests/test_authorization.py`** added in the repo to reflect tests for ci.yml that will be ran each time a feature branch or main branch is updated
+
+![A Successful Push to GitHub and Deployment to AWS](images/aws_deployment/37_commit_push_after_bola_auth_test.png)
