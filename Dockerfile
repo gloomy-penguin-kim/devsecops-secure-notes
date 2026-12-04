@@ -16,11 +16,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Install certificates and patch libzstd1
+# Install certificates and apply security updates
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates=20250419+deb13u1 \
         libzstd1=1.5.7+dfsg-1+deb13u1 \
+    && apt-get install -y --only-upgrade \
+        openssl \
+        libssl3t64 \
+        openssl-provider-legacy \
     && rm -rf /var/lib/apt/lists/*
 
 # Create unprivileged application user
