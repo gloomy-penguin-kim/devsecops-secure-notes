@@ -368,15 +368,57 @@ jobs:
             zap-baseline.py \
             -t http://securenotes-dast:5000 \
             -r zap-report.html \
+            -J zap-report.json \
             -I
 
-      - name: Upload ZAP report
+      - name: Enforce ZAP HIGH severity gate
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          REPORT="reports/zap-report.json"
+
+          # A missing or empty report must fail.
+          test -s "$REPORT"
+
+          # Validate the expected ZAP report structure.
+          jq -e '
+            (.site | type == "array") and
+            (.site | length > 0)
+          ' "$REPORT" > /dev/null
+
+          # Count HIGH-risk findings.
+          HIGH_COUNT=$(jq -r '
+            [
+              .site[].alerts[]?
+              | select((.riskcode | tonumber) >= 3)
+            ] | length
+          ' "$REPORT")
+
+          echo "ZAP HIGH-risk alerts: $HIGH_COUNT"
+
+          if [ "$HIGH_COUNT" -gt 0 ]; then
+            jq -r '
+              .site[].alerts[]?
+              | select((.riskcode | tonumber) >= 3)
+              | "HIGH: \(.alert)"
+            ' "$REPORT"
+
+            echo "::error::ZAP detected HIGH-risk alerts"
+            exit 1
+          fi
+
+          echo "ZAP security gate passed"
+
+      - name: Upload ZAP reports
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: zap-report
-          path: reports/zap-report.html
-          if-no-files-found: warn
+          path: |
+            reports/zap-report.html
+            reports/zap-report.json
+          if-no-files-found: error
           retention-days: 14
 
 
