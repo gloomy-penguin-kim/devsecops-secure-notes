@@ -2,6 +2,7 @@
 from datetime import timedelta 
 import importlib
 import json
+import os
 import pytest
 
 from flask_jwt_extended import create_access_token 
@@ -9,12 +10,65 @@ from flask_jwt_extended import create_access_token
 from sqlalchemy import inspect  
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
+from app import create_app
 from models import db, Note
 
 import security_events 
 
 from uuid import uuid4 
 
+
+def test_create_app_without_test_config(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "testing")
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret")
+
+    app = create_app()
+
+    assert app.config["APP_ENV"] == "testing"
+    assert app.config["SQLALCHEMY_DATABASE_URI"] == "sqlite:///:memory:"
+    assert app.config["JWT_SECRET_KEY"] == "test-only-secret" 
+
+
+def test_missing_jwt_secret(monkeypatch):
+    # Ensure the database configuration is valid.
+    monkeypatch.setenv("APP_ENV", "testing")
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
+
+    # Remove the JWT secret from the environment.
+    monkeypatch.delenv("JWT_SECRET_KEY", raising=False)
+
+    with pytest.raises(
+        RuntimeError,
+        match="JWT_SECRET_KEY is required"
+    ):
+        create_app()
+
+
+def test_missing_sqlalchemy_database_uri(monkeypatch):
+    # Ensure the database configuration is valid.
+    monkeypatch.setenv("APP_ENV", "testing") 
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    with pytest.raises(
+        RuntimeError,
+        match="DATABASE_URL is required"
+    ):
+        create_app()
+
+
+@pytest.mark.parametrize("environment", [
+    "staging",
+    "debug",
+    "not-a-valid-environment",
+    "test",
+    "",
+])
+def test_invalid_environment(monkeypatch, environment):
+    monkeypatch.setenv("APP_ENV", environment)
+
+    with pytest.raises(ValueError, match="Unknown APP_ENV"):
+        create_app()
 
 
 def test_database_commit_failure(client, authenticated_user, monkeypatch):
@@ -316,7 +370,42 @@ def test_notes_malformed_json(client, authenticated_user):
         json={ "not content" : "not content"}
     )
     assert response.status_code == 400
-    assert response.json["error"] == "Invalid content" 
+    assert response.json["error"] == "Invalid content"
+
+
+def test_update_note_invalid_json(client, authenticated_user):
+    user = authenticated_user()
+
+    # First create a valid note.
+    created = client.post(
+        "/notes",
+        headers=user["headers"],
+        json={"content": "Original content"}
+    )
+
+    assert created.status_code == 201
+    note_id = created.json["id"]
+
+    # Now attempt to update it with invalid JSON.
+    response = client.put(
+        f"/notes/{note_id}",
+        headers=user["headers"],
+        json=123
+    )
+
+    assert response.status_code == 400
+    assert response.json == {
+        "error": "Invalid JSON"
+    }
+
+    # Verify the original note remains unchanged.
+    notes = client.get(
+        "/notes",
+        headers=user["headers"]
+    )
+
+    assert notes.status_code == 200
+    assert notes.json[0]["content"] == "Original content"     
 
 
 @pytest.mark.parametrize(
@@ -329,7 +418,11 @@ def test_notes_malformed_json(client, authenticated_user):
         ("delete", "/logout", None),
     ],
 )
-def test_token_expiration(client, authenticated_user, method, path, json_body):
+def test_token_expiration(
+    client, 
+    authenticated_user, 
+    method, path, json_body
+    ):
 
     user = authenticated_user()
  
