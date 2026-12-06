@@ -71,6 +71,45 @@ def create_app(test_config=None):
     limiter.init_app(app)
     db.init_app(app)
     jwt = JWTManager(app)
+ 
+
+    @jwt.unauthorized_loader
+    def missing_token_callback(reason):
+        return jsonify(
+            error="authentication_required",
+            message="A valid authentication token is required."
+        ), 401
+
+
+    @jwt.invalid_token_loader
+    def invalid_token_callback(reason):
+        return jsonify(
+            error="invalid_token",
+            message="The authentication token is invalid."
+        ), 422
+
+
+    @jwt.expired_token_loader
+    def expired_token_callback(jwt_header, jwt_payload): 
+        return jsonify(
+            error="token_expired",
+            message=f"The access token has expired."
+        ), 401
+
+
+    @jwt.revoked_token_loader
+    def revoked_token_callback(jwt_header, jwt_payload):
+        return jsonify(
+            error="token_revoked",
+            message="The authentication token has been revoked."
+        ), 401 
+    
+    @app.errorhandler(429)
+    def handle_rate_limit(error):
+        return jsonify(
+            error="rate_limit_exceeded",
+            message="Too many requests. Please try again later."
+        ), 429
 
     @jwt.token_in_blocklist_loader
     def is_token_revoked(jwt_header, jwt_payload):
@@ -107,7 +146,7 @@ def create_app(test_config=None):
         return jsonify(
             error="Internal Server Error",
             message="A database operation could not be completed."
-        ), 500
+        ), 500 
 
     # HTTP errors: 400, 404, 405, 422, 429, etc.
     @app.errorhandler(HTTPException)

@@ -1,10 +1,6 @@
-"""Security-event tests. Place in tests/test_security_logging.py."""
-
 import json
 
-import security_events
-from app import create_app
-from models import db
+import security_events 
 
 
 def test_failed_login_emits_safe_json_event(monkeypatch, client):
