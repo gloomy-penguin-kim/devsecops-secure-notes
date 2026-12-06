@@ -37,12 +37,12 @@ def test_rate_limits_register(client):
 
 
 
-def test_rate_login(monkeypatch, client):    
+def test_rate_login(client, monkeypatch):    
     recorded = []
     monkeypatch.setattr(security_events.security_logger, "warning", recorded.append)
          
     credentials = {
-        "username": "alice",
+        "username": "test_rate_login",
         "password": "local-test-password"
     }  
     for i in range(5):  
@@ -58,8 +58,8 @@ def test_rate_login(monkeypatch, client):
         assert event["reason"] == "invalid_credentials"
         assert event["service"] == "securenotes"
         assert "timestamp" in event
-        assert "top-secret-test-password" not in recorded[0]
-        assert "alice" not in recorded[0]
+        assert "local-test-password"not in recorded[0]
+        assert "test_rate_login" not in recorded[0]
         
     response = client.post(
         "/login", 
@@ -67,6 +67,7 @@ def test_rate_login(monkeypatch, client):
     ) 
         
     assert response.status_code == 429  
+    assert response.json["error"] == "rate_limit_exceeded"
     assert len(recorded) == 5
 
 
@@ -75,7 +76,7 @@ def test_oversized_registration(client):
     response = client.post(
         "/register",
         json={
-            "username": "alice",
+            "username": "test_oversized_registration",
             "password": "local-test-password" 
         }
     )
@@ -85,7 +86,7 @@ def test_oversized_registration(client):
     response = client.post(
         "/register",
         json={
-            "username": "alice",
+            "username": "test_oversized_registration",
             "password": "x" * 100_000
         }
     )

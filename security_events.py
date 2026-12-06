@@ -1,5 +1,3 @@
-"""Structured, privacy-conscious security events for CloudWatch and local logs."""
-
 import json
 import logging
 import sys
@@ -17,7 +15,6 @@ if not security_logger.handlers:
 
 
 def emit_security_event(event: str, reason: str) -> None:
-    """Write a single-line JSON security event without credentials or identifiers."""
     security_logger.warning(json.dumps({
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "event": event,

@@ -6,3 +6,8 @@ instance/
 *.db
 *.pyc
 k8s/hardening/
+
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml

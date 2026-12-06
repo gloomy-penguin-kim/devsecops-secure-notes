@@ -3,138 +3,100 @@ from models import Note, User, db
 from werkzeug.security import check_password_hash
 from flask_jwt_extended import decode_token
 
-def test_health():
-    app = create_app({
-        "TESTING": True,
-        "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "JWT_SECRET_KEY": "test-only-key-not-for-production"
+def test_health(client): 
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json == {"status": "healthy"}
+
+def test_register(client):    
+    response = client.post("/register", json={
+        "username": "test_register",
+        "password": "local-test-password"
     })
 
-    with app.app_context():
-        db.create_all()
+    assert response.status_code == 201
+    assert "id" in response.json
 
-    with app.test_client() as client:
-        response = client.get("/health")
+    user = User.query.filter_by(
+        username="test_register"
+    ).first()
 
-        assert response.status_code == 200
-        assert response.json == {"status": "healthy"}
+    assert user is not None
+    assert user.id == response.json["id"]
 
-def test_register():   
-    app = create_app({
-        "TESTING": True,
-        "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "JWT_SECRET_KEY": "test-only-key-not-for-production"
-    })
+    # Verify that the password is not stored in plaintext
+    assert user.password_hash != "local-test-password"
 
-    with app.app_context():
-        db.create_all()
+    # Verify that the password hash is valid
+    assert check_password_hash( 
+        user.password_hash, 
+        "local-test-password"
+        )
 
-        with app.test_client() as client:
-            response = client.post("/register", json={
-                "username": "test_register",
-                "password": "local-test-password"
-            })
+def test_login(client):
+    
+    credentials = {
+        "username": "test_login",
+        "password": "local-test-password"
+    }
 
-            assert response.status_code == 201
-            assert "id" in response.json
+    registered = client.post(
+        "/register", json=credentials
+    )
 
-            user = User.query.filter_by(
-                username="test_register"
-            ).first()
+    assert registered.status_code == 201
 
-            assert user is not None
-            assert user.id == response.json["id"]
+    response = client.post(
+        "/login", json=credentials
+    )
 
-            # Verify that the password is not stored in plaintext
-            assert user.password_hash != "local-test-password"
+    assert response.status_code == 200
+    assert "access_token" in response.json
 
-            # Verify that the password hash is valid
-            assert check_password_hash( 
-                user.password_hash, 
-                "local-test-password"
-                )
+    token = response.json["access_token"]
+    decoded = decode_token(token)
 
-def test_login():
-    app = create_app({
-        "TESTING": True,
-        "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "JWT_SECRET_KEY": "test-only-key-not-for-production"
-    })
+    assert decoded["sub"] == str(registered.json["id"])
+    assert decoded["type"] == "access"
 
-    with app.app_context():
-        db.create_all()
+def test_create_note(client):
 
-        with app.test_client() as client:
-            credentials = {
-                "username": "test_login",
-                "password": "local-test-password"
-            }
+    credentials = {
+        "username": "test_create_note2",
+        "password": "local-test-password"
+    }
 
-            registered = client.post(
-                "/register", json=credentials
-            )
+    registered = client.post(
+        "/register", json=credentials
+    )
 
-            assert registered.status_code == 201
+    assert registered.status_code == 201
 
-            response = client.post(
-                "/login", json=credentials
-            )
+    login = client.post(
+        "/login", json=credentials
+    )
 
-            assert response.status_code == 200
-            assert "access_token" in response.json
+    assert login.status_code == 200
 
-            token = response.json["access_token"]
-            decoded = decode_token(token)
+    token = login.json["access_token"]
 
-            assert decoded["sub"] == str(registered.json["id"])
-            assert decoded["type"] == "access"
+    headers = {
+        "Authorization": f"Bearer {token}"
+    }
 
-def test_create_note():
-    app = create_app({
-        "TESTING": True,
-        "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "JWT_SECRET_KEY": "test-only-key-not-for-production"
-    })
+    response = client.post(
+        "/notes",
+        headers=headers,
+        json={"content": "My first test note"}
+    )
 
-    with app.app_context():
-        db.create_all()
+    assert response.status_code == 201
+    assert response.json["content"] == "My first test note"
 
-        with app.test_client() as client:
-            credentials = {
-                "username": "test_create_note2",
-                "password": "local-test-password"
-            }
+    note = db.session.get(Note, response.json["id"])
 
-            registered = client.post(
-                "/register", json=credentials
-            )
-
-            assert registered.status_code == 201
-
-            login = client.post(
-                "/login", json=credentials
-            )
-
-            assert login.status_code == 200
-
-            token = login.json["access_token"]
-
-            headers = {
-                "Authorization": f"Bearer {token}"
-            }
-
-            response = client.post(
-                "/notes",
-                headers=headers,
-                json={"content": "My first test note"}
-            )
-
-            assert response.status_code == 201
-            assert response.json["content"] == "My first test note"
-
-            note = db.session.get(Note, response.json["id"])
-
-            assert note is not None
-            assert note.content == "My first test note"
-            assert note.user_id == registered.json["id"]
-            assert note.created_at is not None            
+    assert note is not None
+    assert note.content == "My first test note"
+    assert note.user_id == registered.json["id"]
+    assert note.created_at is not None      
