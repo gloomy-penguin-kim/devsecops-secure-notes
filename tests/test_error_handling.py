@@ -461,7 +461,6 @@ def test_init_db(app):
 
  
 def test_unexpected_error_handler(app, client, monkeypatch):
-
     # Simulate an unexpected application exception.
     def broken_health():
         raise RuntimeError("Sensitive internal error details")
