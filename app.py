@@ -54,6 +54,7 @@ def create_app(test_config=None):
             "pool_pre_ping": True,
             "pool_recycle": 300
         },
+        RATELIMIT_STORAGE_URI=os.getenv("RATELIMIT_STORAGE_URI"),
     )
 
     if test_config:
@@ -63,9 +64,9 @@ def create_app(test_config=None):
         raise RuntimeError("DATABASE_URL is required")
 
     if not app.config["JWT_SECRET_KEY"]:
-        raise RuntimeError("JWT_SECRET_KEY is required")    
-
-    if app.config["TESTING"]:
+        raise RuntimeError("JWT_SECRET_KEY is required")
+        
+    if app.config["TESTING"] or app.config["APP_ENV"] == "testing":
         app.config["RATELIMIT_STORAGE_URI"] = "memory://"
 
     limiter.init_app(app)
