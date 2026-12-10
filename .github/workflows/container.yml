@@ -7,6 +7,10 @@ on:
     branches: [main] 
   workflow_dispatch:
  
+concurrency:
+  group: securenotes-production
+  cancel-in-progress: false
+
 permissions:
   contents: read
   packages: write
@@ -298,6 +302,9 @@ jobs:
     needs: [build-scan-publish, sign-attest, verify]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      image-ref: ${{ steps.publish-ecr.outputs.image-ref }}
+      image-tag: ${{ steps.publish-ecr.outputs.image-tag }}
 
     permissions:
       contents: read
@@ -394,8 +401,9 @@ jobs:
 
           # Make it available as a step output.
           echo "image-ref=${ECR_IMAGE_REF}" >> "${GITHUB_OUTPUT}"
-
+          
           echo "Immutable ECR image: ${ECR_IMAGE_REF}"
+          echo "image-tag=${ECR_IMAGE}" >> "${GITHUB_OUTPUT}"
 
           echo "Published image: ${ECR_IMAGE}"
           echo "ECR digest: ${ECR_DIGEST}"
@@ -410,18 +418,162 @@ jobs:
             echo "ECR image (immutable): \`$ECR_IMAGE_REF\`" 
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # - name: Update ECS task definition image
-      #   id: ecs-task
-      #   uses: aws-actions/amazon-ecs-render-task-definition@v1
-      #   with:
-      #     task-definition: path/to/task-definition.json
-      #     container-name: securenotes
-      #     image: ${{ steps.publish-ecr.outputs.image-ref }}
+  deploy-lightsail:
+    needs: publish-ecr
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
 
-      # - name: Deploy to ECS
-      #   uses: aws-actions/amazon-ecs-deploy-task-definition@v2
-      #   with:
-      #     task-definition: ${{ steps.ecs-task.outputs.task-definition }}
-      #     service: YOUR_ECS_SERVICE
-      #     cluster: YOUR_ECS_CLUSTER
-      #     wait-for-service-stability: true
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      AWS_REGION: us-east-1
+      SERVICE_NAME: securenotes-api
+      CONTAINER_NAME: securenotes
+      ECR_IMAGE: ${{ needs.publish-ecr.outputs.image-tag }}
+      BASE_URL: https://securenotes-api.xb8nptj5vmv90.us-east-1.cs.amazonlightsail.com
+
+    steps:
+      - name: Configure AWS credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@a7f813323b74cca5ad725a7438839cc3654d731d
+        with:
+          role-to-assume: arn:aws:iam::973750561741:role/github-actions-deploy
+          aws-region: us-east-1
+
+      - name: Create Lightsail deployment
+        id: deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Restrict access to temporary configuration files.
+          umask 077
+          WORK_DIR=$(mktemp -d)
+          trap 'rm -rf "$WORK_DIR"' EXIT
+
+          test -n "$ECR_IMAGE"
+
+          # Retrieve the existing service configuration.
+          aws lightsail get-container-services \
+            --service-name "$SERVICE_NAME" \
+            --query 'containerServices[0]' \
+            --output json > "$WORK_DIR/service.json"
+
+          # Require an active deployment and no pending deployment.
+          jq -e '
+            .currentDeployment.state == "ACTIVE"
+            and .nextDeployment == null
+          ' "$WORK_DIR/service.json" > /dev/null
+
+          OLD_VERSION=$(jq -r \
+            '.currentDeployment.version' \
+            "$WORK_DIR/service.json")
+
+          # Confirm that the expected container exists.
+          jq -e --arg name "$CONTAINER_NAME" '
+            .currentDeployment.containers | has($name)
+          ' "$WORK_DIR/service.json" > /dev/null
+
+          # Preserve the existing containers and replace only
+          # the image reference for SecureNotes.
+          jq \
+            --arg name "$CONTAINER_NAME" \
+            --arg image "$ECR_IMAGE" \
+            '.currentDeployment.containers |
+             .[$name].image = $image' \
+            "$WORK_DIR/service.json" \
+            > "$WORK_DIR/containers.json"
+
+          # Preserve public endpoint and health check settings.
+          jq -e '.currentDeployment.publicEndpoint' \
+            "$WORK_DIR/service.json" \
+            > "$WORK_DIR/endpoint.json"
+
+          # Submit the deployment without exposing secrets.
+          if ! VERSION=$(aws lightsail \
+            create-container-service-deployment \
+            --service-name "$SERVICE_NAME" \
+            --containers "file://$WORK_DIR/containers.json" \
+            --public-endpoint "file://$WORK_DIR/endpoint.json" \
+            --query 'containerService.nextDeployment.version || containerService.currentDeployment.version' \
+            --output text \
+            2>"$WORK_DIR/deployment-error.log"); then
+
+            echo "::error::Lightsail deployment submission failed"
+            exit 1
+          fi
+
+          [[ "$VERSION" =~ ^[0-9]+$ ]]
+          test "$VERSION" -gt "$OLD_VERSION"
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          echo "Previous deployment: $OLD_VERSION"
+          echo "New deployment: $VERSION"
+          echo "Image: $ECR_IMAGE"
+
+      - name: Wait for Lightsail deployment
+        shell: bash
+        env:
+          VERSION: ${{ steps.deploy.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          for attempt in $(seq 1 60); do
+
+            STATE=$(aws lightsail \
+              get-container-service-deployments \
+              --service-name "$SERVICE_NAME" \
+              --query "deployments[?version==\`$VERSION\`].state | [0]" \
+              --output text)
+
+            echo "Attempt $attempt: deployment $VERSION is $STATE"
+
+            case "$STATE" in
+              ACTIVE)
+                echo "Deployment successfully activated"
+                exit 0
+                ;;
+              FAILED|INACTIVE)
+                echo "::error::Deployment $VERSION is $STATE"
+                exit 1
+                ;;
+            esac
+
+            sleep 15
+          done
+
+          echo "::error::Deployment activation timed out"
+          exit 1
+
+      - name: Verify public health endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          curl --fail --silent --show-error \
+            --retry 5 \
+            --retry-delay 5 \
+            --retry-all-errors \
+            --max-time 10 \
+            "$BASE_URL/health" |
+            jq -e '.status == "healthy"'
+
+      - name: Publish deployment summary
+        env:
+          VERSION: ${{ steps.deploy.outputs.version }}
+        run: |
+          {
+            echo "### SecureNotes Production Deployment"
+            echo ""
+            echo "| Property | Value |"
+            echo "|---|---|"
+            echo "| Service | $SERVICE_NAME |"
+            echo "| Region | $AWS_REGION |"
+            echo "| Deployment version | $VERSION |"
+            echo "| Image | $ECR_IMAGE |"
+            echo "| Status | Verified |"
+            echo "| Endpoint | $BASE_URL/health |"
+          } >> "$GITHUB_STEP_SUMMARY"
