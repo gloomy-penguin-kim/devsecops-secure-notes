@@ -181,7 +181,7 @@ Identify potentially insecure coding patterns and violations of project-specific
 
 #### 4.2.2 **Configuration**
 
-```
+```yaml
   semgrep:
     runs-on: ubuntu-latest
 
@@ -265,13 +265,28 @@ Identify known vulnerabilities in third-party software dependencies and generate
 
 #### **Configuration**
 
-```
+```yaml
   sca:
     if: ${{ github.event_name != 'push' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest 
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+
+      - name: Resolve Python dependencies
+        run: |
+          python -m venv /tmp/sca-venv
+          /tmp/sca-venv/bin/python -m pip install -r requirements.txt
+
+          mkdir -p sca-input
+
+          /tmp/sca-venv/bin/python -m pip freeze \
+            > sca-input/requirements.txt
 
       - name: Generate SBOM
         run: |
@@ -279,13 +294,17 @@ Identify known vulnerabilities in third-party software dependencies and generate
             -v "${GITHUB_WORKSPACE}:/src" \
             aquasec/trivy:0.76.2 fs \
             --format cyclonedx \
-            --output /src/sbom.json /src
+            --output /src/sbom.json /src/sca-input
 
       - name: Upload SBOM artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
           path: sbom.json
+
+      - name: Validate SBOM contains components
+        run: |
+          jq -e '.components | length > 0' sbom.json
 
       - name: Scan for critical vulnerabilities
         run: |
@@ -294,12 +313,19 @@ Identify known vulnerabilities in third-party software dependencies and generate
             aquasec/trivy:0.76.2 fs \
             --scanners vuln \
             --severity CRITICAL \
-            --exit-code 1 /src
+            --exit-code 1 /src/sca-input
 ```
 
 #### **Execution sequence**
 
-<img src="../images/workflow-security-yml-sca.png" alt="SCA Execution Sequence" style="width:650px"> 
+- **Checkout Repository**: retrieve the soruce code
+- **Configure Python 3.13**: establish the test execution environment
+- **Install dependencies**: install application and testing requirements
+- **Generate SBOM**: allow Docker to run Trivy CycloneDX 
+- **Upload SBOM Artifact**: upload the output file to GitHub
+- **Validate SBOM contains components**: ensure the report was not empty
+- **Scan for critical vulnerabiliies**: allow Docker to use Trivy to scan for CRITICAL Severity level issues
+  
 
 ### **4.3.1 SBOM generation**
 
@@ -328,11 +354,13 @@ The workspace mount must be writable during SBOM generation because Trivy needs 
 ### **4.3.2 Artifact retention**
 
 ```
-      - name: Upload SBOM artifact
+     - name: Upload SBOM artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: sbom
           path: sbom.json
+          retention-days: 90
+          if-no-files-found: error
 ```
 
 The generated SBOM is uploaded as a GitHub Actions artifact.
@@ -341,17 +369,17 @@ This preserves the component inventory associated with a particular workflow exe
 
 Generating and retaining the SBOM before executing the blocking vulnerability scan also means the inventory can remain available when that subsequent scan fails.
 
-No explicit retention period is configured here, so the artifact follows the applicable GitHub artifact retention settings.
+The GitHub artifact rentention setting is explicitly configured here to be 90 days.  `if-no-files-found` will cause the job to end in failure if there are no files found to upload.  
 
 ### **4.3.3 Vulnerability detection and enforcement**
 
 ```
-docker run --rm \
-  -v "${GITHUB_WORKSPACE}:/src:ro" \
-  aquasec/trivy:0.76.2 fs \
-  --scanners vuln \
-  --severity CRITICAL \
-  --exit-code 1 /src
+    docker run --rm \
+        -v "${GITHUB_WORKSPACE}:/src:ro" \
+        aquasec/trivy:0.76.2 fs \
+        --scanners vuln \
+        --severity CRITICAL \
+        --exit-code 1 /src/sca-input
 ```
 
 | Argument              | Security significance                                               |
@@ -365,7 +393,7 @@ The vulnerability scan is therefore an enforceable security control rather than 
 
 ### **4.3.4 Vulnerability threshold decisions**
 
-Our workflow deliberately applies different vulnerability policies at different stages.
+The workflow deliberately applies different vulnerability policies at different stages.
 
 | Security stage                           | Blocking criteria                                       |
 | ---------------------------------------- | ------------------------------------------------------- |
@@ -379,7 +407,7 @@ This means a critical source dependency vulnerability can block the pipeline eve
 
 **An SBOM is an inventory, not a vulnerability assessment.** Generating an SBOM does not establish that the listed components are secure. That is why our workflow separately performs vulnerability analysis and enforces an exit-code policy.
 
-### **Security considerations**
+#### **Security considerations**
 
 Software Composition Analysis addresses risks inherited from third-party dependencies rather than vulnerabilities introduced exclusively through SecureNotes' own source code.
 
@@ -387,7 +415,7 @@ Using a containerized scanner provides a consistent execution mechanism and redu
 
 The scan does not require access to the production database, AWS credentials, or deployment permissions.
 
-### **Limitations and residual risk**
+#### **Limitations and residual risk**
 
 | Limitation                       | Implication                                                                                 |
 | -------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -398,9 +426,9 @@ The scan does not require access to the production database, AWS credentials, or
 | Version-tagged scanner           | The Trivy image is version-pinned but not digest-pinned                                     |
 | No scheduled SCA execution       | Newly disclosed vulnerabilities may remain unnoticed until the next applicable workflow run |
 
-Dependabot provides a complementary dependency maintenance mechanism, which we'll document separately.
+Dependabot provides a complementary dependency maintenance mechanism, which is be [documented separately](./03-dependabot.md).
 
-### **NIST SSDF alignment**
+#### **NIST SSDF alignment**
 
 | Practice | Application                                                |
 | -------- | ---------------------------------------------------------- |
@@ -410,9 +438,31 @@ Dependabot provides a complementary dependency maintenance mechanism, which we'l
 | RV.1     | Identify potential vulnerabilities                         |
 | RV.2     | Prioritize vulnerabilities through severity-based policies |
 
-## **4.4 Infrastructure as Code and Policy as Code (**`iac-policy`**)**
+### 4.3.5 SBOM Validation and Remediation
 
-### **Objective**
+During manual inspection of the generated CycloneDX SBOM, it was discovered that the component and dependency inventories were empty, despite successful execution of the SCA workflow.
+
+The underlying issue was the use of unversioned Python dependency declarations in requirements.txt. Without resolved package versions, Trivy could not establish an adequate software component inventory.
+
+The following corrective measures were implemented:
+
+Resolve application dependencies within an isolated Python 3.13 virtual environment.
+
+Generate a temporary dependency manifest using pip freeze.
+
+Perform SBOM generation and vulnerability analysis against the resolved dependency manifest.
+
+Introduce a validation step that rejects an empty SBOM.
+
+The subsequent vulnerability scan successfully recognized the Python dependency manifest and reported zero CRITICAL vulnerabilities.
+
+License detection was skipped because installed Python package metadata was unavailable within the scanner container. License compliance assessment remains outside the current project scope.
+
+This investigation demonstrates the importance of validating security artifacts rather than relying exclusively on successful workflow execution.
+
+### **4.4 Infrastructure as Code and Policy as Code (**`iac-policy`**)**
+
+#### **Objective**
 
 Validate infrastructure configuration, identify known cloud security misconfigurations, and enforce project-specific infrastructure governance requirements before deployment.
 
@@ -425,43 +475,20 @@ This job combines three complementary technologies:
 | Open Policy Agent (OPA) | Enforce custom infrastructure policies                   |
 | Rego                    | Express infrastructure governance requirements as code   |
 
-#### **4.4.1 Execution architecture**
+### **4.4.1 Execution architecture**
 
-**Terraform configuration**
+- **Terraform configuration**: main.tf and logging.tf
+- **Terraform initialization**: Install locked provider dependencies
+- **Terraform validation**: Validate infrastructure configuration
+- **Checkov**: Identify infrastructure security misconfigurations
+- **Terraform plan**: Generate speculative infrastructure changes
+- **Terraform JSON conversion**: Produce machine-readable plan
+- **OPA and Rego**: Evaluate project-specific governance requirements
+- **Security decision**: Fail the job when policy violations exist
 
-main.tf and logging.tf
+### **4.4.2 Job configuration**
 
-**Terraform initialization**
-
-Install locked provider dependencies
-
-**Terraform validation**
-
-Validate infrastructure configuration
-
-**Checkov**
-
-Identify infrastructure security misconfigurations
-
-**Terraform plan**
-
-Generate speculative infrastructure changes
-
-**Terraform JSON conversion**
-
-Produce machine-readable plan
-
-**OPA and Rego**
-
-Evaluate project-specific governance requirements
-
-**Security decision**
-
-Fail the job when policy violations exist
-
-#### **4.4.2 Job configuration**
-
-```
+```yaml
   iac-policy:
     if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-latest
@@ -486,9 +513,9 @@ The relevant repository files are:
 | `checkov-before.txt`                                                                                                                      | Initial infrastructure assessment       |
 | `checkov-after.txt`                                                                                                                       | Post-remediation assessment             |
 
-#### **4.4.3 Terraform initialization and validation**
+### **4.4.3 Terraform initialization and validation**
 
-```
+```yaml
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -520,9 +547,9 @@ Terraform validation establishes that the infrastructure configuration is struct
 
 That is the responsibility of our subsequent security checks.
 
-#### **4.4.4 Infrastructure security scanning with Checkov**
+### **4.4.4 Infrastructure security scanning with Checkov**
 
-```
+```yaml
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
@@ -535,7 +562,10 @@ That is the responsibility of our subsequent security checks.
         run: |
           python -m checkov.main -d . \
             --framework terraform \
-            --compact
+            --compact \
+            --output cli \
+            --output json \
+            --output-file-path console,checkov-report.json
 ```
 
 Checkov performs static security analysis against the Terraform configuration.
@@ -546,12 +576,13 @@ Checkov performs static security analysis against the Terraform configuration.
 | `-d .`                  | Scans the current infrastructure directory     |
 | `--framework terraform` | Restricts analysis to Terraform configurations |
 | `--compact`             | Produces more concise scan output              |
+| `--output`              | Produces output for cli and json formats       |
+| `--output-file-path`    | Prepared for upload to GitHub Artifacts        |
 
 A failed Checkov assessment causes the job to fail unless the relevant finding has been explicitly excluded or suppressed.
 
 **Security controls implemented in the Terraform configuration**
 
-I reviewed your actual `main.tf` and `logging.tf` files again. You already documented the associated Checkov rules quite thoroughly within the source code.
 
 | Control                             | Checkov rule |
 | ----------------------------------- | ------------ |
@@ -573,8 +604,6 @@ These controls address confidentiality, integrity, accountability, recovery, and
 
 **Documented Checkov exceptions**
 
-Your Terraform configuration also contains explicitly documented security exceptions.
-
 | Exception                                      | Rationale                                                                           |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------- |
 | CKV_AWS_144: Cross-region replication          | Temporary laboratory infrastructure without regional disaster recovery requirements |
@@ -584,11 +613,11 @@ The KMS exception applies to the logging bucket. The primary bucket remains conf
 
 **A documented exception is not equivalent to satisfying a security requirement.** It records an intentional decision to accept a particular risk within the project's defined scope.
 
-That distinction is particularly valuable in our NIST assessment.
+That distinction is particularly valuable in the NIST assessment.
 
-#### **4.4.5 Speculative infrastructure planning**
+### **4.4.5 Speculative infrastructure planning**
 
-```
+```yaml
       - name: Terraform plan
         env:
           AWS_ACCESS_KEY_ID: mock_access_key
@@ -607,7 +636,7 @@ That distinction is particularly valuable in our NIST assessment.
 
 This is an important architectural decision.
 
-We want to evaluate proposed infrastructure changes without granting the security validation workflow permission to modify real AWS resources.
+It is desirable to evaluate proposed infrastructure changes without granting the security validation workflow permission to modify real AWS resources.
 
 The credentials shown here are deliberately nonfunctional placeholders, not actual AWS access credentials.
 
@@ -622,7 +651,7 @@ The credentials shown here are deliberately nonfunctional placeholders, not actu
 
 The corresponding Terraform provider configuration is:
 
-```
+```text
 provider "aws" {
   region = "us-east-1"
 
@@ -635,21 +664,12 @@ provider "aws" {
 
 **CI security validation**
 
-Terraform plan
-
-Evaluate proposed changes
-
-No real AWS credentials
+Terraform plan -> Evaluate proposed changes (No real AWS credentials)
 
 **Infrastructure provisioning**
 
-Terraform apply
+Terraform apply -> Modify actual AWS resources (Requires authorized credentials)
 
-Modify actual AWS resources
-
-Requires authorized credentials
-
-Only the left-hand execution path is implemented in security.yml.
 
 This establishes separation between infrastructure security assessment and infrastructure provisioning.
 
