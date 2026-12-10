@@ -68,22 +68,53 @@ jobs:
         run: opa check policy.rego
 
       - name: Run OPA policy check
+        shell: bash
         run: |
-          set -o pipefail
+          set -euo pipefail
 
+          # Evaluate the complete set of policy violations.
           opa eval \
-            --fail-defined \
+            --fail \
             --data policy.rego \
             --input tfplan.json \
-            --format pretty \
-            'data.main.deny[_]' | tee opa-report.txt
+            --format raw \
+            'data.main.deny' > opa-violations.json
+
+          # Validate the expected result structure.
+          jq -e 'type == "array"' opa-violations.json > /dev/null
+
+          COUNT=$(jq 'length' opa-violations.json)
+
+          {
+            echo "OPA Infrastructure Security Assessment"
+            echo "======================================"
+            echo "Policy: policy.rego"
+            echo "Commit: $GITHUB_SHA"
+            echo "Timestamp: $(date -u +%FT%TZ)"
+            echo "Violations detected: $COUNT"
+            echo ""
+
+            if [ "$COUNT" -eq 0 ]; then
+              echo "Result: PASS"
+              echo "No infrastructure policy violations detected."
+            else
+              echo "Result: FAIL"
+              jq -r '.[]' opa-violations.json
+            fi
+          } | tee opa-report.txt
+
+          if [ "$COUNT" -gt 0 ]; then
+            exit 1
+          fi
 
       - name: Upload OPA assessment
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: authenticated-terraform-policy-report
-          path: infrastructure/opa-report.txt
+          path: |
+            infrastructure/opa-report.txt
+            infrastructure/opa-violations.json
           retention-days: 30
           if-no-files-found: warn
 
