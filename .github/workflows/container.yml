@@ -424,6 +424,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
+    outputs:
+      deployed-version: ${{ steps.deploy.outputs.version }}
+      previous-version: ${{ steps.deploy.outputs.previous-version }}
+
     permissions:
       contents: read
       id-token: write
@@ -509,7 +513,8 @@ jobs:
           test "$VERSION" -gt "$OLD_VERSION"
 
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
+          echo "previous-version=$OLD_VERSION" >> "$GITHUB_OUTPUT"
+          
           echo "Previous deployment: $OLD_VERSION"
           echo "New deployment: $VERSION"
           echo "Image: $ECR_IMAGE"
@@ -578,6 +583,7 @@ jobs:
             echo "| Endpoint | $BASE_URL/health |"
           } >> "$GITHUB_STEP_SUMMARY"
 
+
   integration-tests:
     needs: deploy-lightsail
     if: github.ref == 'refs/heads/main'
@@ -607,4 +613,251 @@ jobs:
           INTEGRATION_OWNER_PASSWORD: ${{ secrets.INTEGRATION_OWNER_PASSWORD }}
           INTEGRATION_OTHER_PASSWORD: ${{ secrets.INTEGRATION_OTHER_PASSWORD }}
         run: |
-          python -m pytest integration/ -v          
+          python -m pytest integration/ -v     
+
+
+  rollback-lightsail:
+    needs: [deploy-lightsail, integration-tests]
+
+    if: >-
+      ${{
+        !cancelled() &&
+        github.ref == 'refs/heads/main' &&
+        needs.deploy-lightsail.outputs.deployed-version != '' &&
+        needs.deploy-lightsail.outputs.previous-version != '' &&
+        (
+          needs.deploy-lightsail.result == 'failure' ||
+          needs.integration-tests.result == 'failure'
+        )
+      }}
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      AWS_REGION: us-east-1
+      SERVICE_NAME: securenotes-api
+      CONTAINER_NAME: securenotes
+      BASE_URL: https://securenotes-api.xb8nptj5vmv90.us-east-1.cs.amazonlightsail.com
+      FAILED_VERSION: ${{ needs.deploy-lightsail.outputs.deployed-version }}
+      PREVIOUS_VERSION: ${{ needs.deploy-lightsail.outputs.previous-version }}
+
+    steps:
+      - name: Configure AWS credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@a7f813323b74cca5ad725a7438839cc3654d731d
+        with:
+          role-to-assume: arn:aws:iam::973750561741:role/github-actions-deploy
+          aws-region: us-east-1
+
+      - name: Restore previous container image
+        id: rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          umask 077
+          WORK_DIR=$(mktemp -d)
+          trap 'rm -rf "$WORK_DIR"' EXIT
+
+          [[ "$FAILED_VERSION" =~ ^[0-9]+$ ]]
+          [[ "$PREVIOUS_VERSION" =~ ^[0-9]+$ ]]
+          test "$PREVIOUS_VERSION" -lt "$FAILED_VERSION"
+
+          aws lightsail get-container-services \
+            --service-name "$SERVICE_NAME" \
+            --query 'containerServices[0]' \
+            --output json > "$WORK_DIR/service.json"
+
+          CURRENT_VERSION=$(jq -r \
+            '.currentDeployment.version' \
+            "$WORK_DIR/service.json")
+
+          # Never interfere with an activating deployment.
+          jq -e '
+            .currentDeployment.state == "ACTIVE"
+            and .nextDeployment == null
+          ' "$WORK_DIR/service.json" > /dev/null
+
+          # Lightsail may have retained the previous release
+          # if the new container failed to start.
+          if [[ "$CURRENT_VERSION" == "$PREVIOUS_VERSION" ]]; then
+            echo "Previous deployment remains active."
+            echo "version=$PREVIOUS_VERSION" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Never overwrite an unrelated deployment.
+          if [[ "$CURRENT_VERSION" != "$FAILED_VERSION" ]]; then
+            echo "::error::Unexpected active deployment version"
+            exit 1
+          fi
+
+          # Retrieve only the previous container image.
+          PREVIOUS_IMAGE=$(aws lightsail \
+            get-container-service-deployments \
+            --service-name "$SERVICE_NAME" \
+            --query "deployments[?version==\`$PREVIOUS_VERSION\` && state=='INACTIVE'].containers.securenotes.image | [0]" \
+            --output text)
+
+          if [[ -z "$PREVIOUS_IMAGE" || "$PREVIOUS_IMAGE" == "None" ]]; then
+            echo "::error::Previous deployment image unavailable"
+            exit 1
+          fi
+
+          # Preserve current environment variables and replace
+          # only the application image.
+          jq \
+            --arg name "$CONTAINER_NAME" \
+            --arg image "$PREVIOUS_IMAGE" \
+            '.currentDeployment.containers |
+             .[$name].image = $image' \
+            "$WORK_DIR/service.json" \
+            > "$WORK_DIR/containers.json"
+
+          jq -e '.currentDeployment.publicEndpoint' \
+            "$WORK_DIR/service.json" \
+            > "$WORK_DIR/endpoint.json"
+
+          # Create a recovery deployment.
+          if ! VERSION=$(aws lightsail \
+            create-container-service-deployment \
+            --service-name "$SERVICE_NAME" \
+            --containers "file://$WORK_DIR/containers.json" \
+            --public-endpoint "file://$WORK_DIR/endpoint.json" \
+            --query 'containerService.nextDeployment.version || containerService.currentDeployment.version' \
+            --output text \
+            2>"$WORK_DIR/rollback-error.log"); then
+
+            echo "::error::Rollback submission failed"
+            exit 1
+          fi
+
+          [[ "$VERSION" =~ ^[0-9]+$ ]]
+          test "$VERSION" -gt "$FAILED_VERSION"
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          echo "Failed deployment: $FAILED_VERSION"
+          echo "Restoring image from: $PREVIOUS_VERSION"
+          echo "Recovery deployment: $VERSION"
+          echo "Restored image: $PREVIOUS_IMAGE"
+
+      - name: Wait for recovery deployment
+        shell: bash
+        env:
+          VERSION: ${{ steps.rollback.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          for attempt in $(seq 1 60); do
+            STATE=$(aws lightsail \
+              get-container-service-deployments \
+              --service-name "$SERVICE_NAME" \
+              --query "deployments[?version==\`$VERSION\`].state | [0]" \
+              --output text)
+
+            echo "Attempt $attempt: recovery version $VERSION is $STATE"
+
+            case "$STATE" in
+              ACTIVE)
+                echo "Recovery deployment active"
+                exit 0
+                ;;
+              FAILED|INACTIVE)
+                echo "::error::Recovery deployment unsuccessful"
+                exit 1
+                ;;
+            esac
+
+            sleep 15
+          done
+
+          echo "::error::Recovery deployment timed out"
+          exit 1
+
+      - name: Verify recovered application health
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          curl --fail --silent --show-error \
+            --retry 5 \
+            --retry-delay 5 \
+            --retry-all-errors \
+            --max-time 10 \
+            "$BASE_URL/health" |
+            jq -e '.status == "healthy"'
+
+      - name: Publish rollback summary
+        env:
+          VERSION: ${{ steps.rollback.outputs.version }}
+        run: |
+          {
+            echo "### SecureNotes Deployment Recovery"
+            echo ""
+            echo "| Property | Value |"
+            echo "|---|---|"
+            echo "| Failed deployment | $FAILED_VERSION |"
+            echo "| Previous release | $PREVIOUS_VERSION |"
+            echo "| Active recovery version | $VERSION |"
+            echo "| Recovery health check | Passed |"
+            echo "| Original release | Failed |"
+          } >> "$GITHUB_STEP_SUMMARY"          
+
+
+  rollback-verification:
+    needs: rollback-lightsail
+
+    if: >-
+      ${{
+        !cancelled() &&
+        needs.rollback-lightsail.result == 'success' &&
+        github.ref == 'refs/heads/main'
+      }}
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+
+      - name: Install integration test dependencies
+        run: python -m pip install pytest requests
+
+      - name: Allow authentication rate limits to reset
+        run: sleep 60
+
+      - name: Verify recovered application
+        env:
+          SECURENOTES_BASE_URL: https://securenotes-api.xb8nptj5vmv90.us-east-1.cs.amazonlightsail.com
+          INTEGRATION_OWNER_PASSWORD: ${{ secrets.INTEGRATION_OWNER_PASSWORD }}
+          INTEGRATION_OTHER_PASSWORD: ${{ secrets.INTEGRATION_OTHER_PASSWORD }}
+        run: |
+          python -m pytest integration/ -v
+
+      - name: Publish recovery verification summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "### Post-Rollback Integration Testing"
+            echo ""
+            echo "Recovery verification: $JOB_STATUS"
+            echo "Original release: Failed"
+          } >> "$GITHUB_STEP_SUMMARY"          
