@@ -615,6 +615,19 @@ jobs:
         run: |
           python -m pytest integration/ -v     
 
+              # Temporary fault injection for rollback verification.
+              
+      - name: Simulate failed release verification
+        if: >-
+          ${{
+            github.event_name == 'push' &&
+            github.ref == 'refs/heads/main' &&
+            contains(github.event.head_commit.message, '[rollback-drill]')
+          }}
+        run: |
+          echo "::error::Intentional failure for controlled rollback drill"
+          exit 1
+
 
   rollback-lightsail:
     needs: [deploy-lightsail, integration-tests]
