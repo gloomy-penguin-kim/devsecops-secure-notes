@@ -327,7 +327,7 @@ Identify known vulnerabilities in third-party software dependencies and generate
 - **Scan for critical vulnerabiliies**: allow Docker to use Trivy to scan for CRITICAL Severity level issues
   
 
-### **4.3.1 SBOM generation**
+#### **4.3.1 SBOM generation**
 
 A Software Bill of Materials is a machine-readable inventory of software components and dependencies.
 
@@ -351,7 +351,7 @@ The workflow uses the CycloneDX format to generate a structured JSON document th
 
 The workspace mount must be writable during SBOM generation because Trivy needs to create the output file.
 
-### **4.3.2 Artifact retention**
+#### **4.3.2 Artifact retention**
 
 ```
      - name: Upload SBOM artifact
@@ -371,7 +371,7 @@ Generating and retaining the SBOM before executing the blocking vulnerability sc
 
 The GitHub artifact rentention setting is explicitly configured here to be 90 days.  `if-no-files-found` will cause the job to end in failure if there are no files found to upload.  
 
-### **4.3.3 Vulnerability detection and enforcement**
+#### **4.3.3 Vulnerability detection and enforcement**
 
 ```
     docker run --rm \
@@ -391,7 +391,7 @@ The GitHub artifact rentention setting is explicitly configured here to be 90 da
 
 The vulnerability scan is therefore an enforceable security control rather than simply an informational report.
 
-### **4.3.4 Vulnerability threshold decisions**
+#### **4.3.4 Vulnerability threshold decisions**
 
 The workflow deliberately applies different vulnerability policies at different stages.
 
@@ -407,7 +407,7 @@ This means a critical source dependency vulnerability can block the pipeline eve
 
 **An SBOM is an inventory, not a vulnerability assessment.** Generating an SBOM does not establish that the listed components are secure. That is why our workflow separately performs vulnerability analysis and enforces an exit-code policy.
 
-#### **Security considerations**
+#### **4.3.5 Security considerations**
 
 Software Composition Analysis addresses risks inherited from third-party dependencies rather than vulnerabilities introduced exclusively through SecureNotes' own source code.
 
@@ -415,7 +415,7 @@ Using a containerized scanner provides a consistent execution mechanism and redu
 
 The scan does not require access to the production database, AWS credentials, or deployment permissions.
 
-#### **Limitations and residual risk**
+#### **4.3.6 Limitations and residual risk**
 
 | Limitation                       | Implication                                                                                 |
 | -------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -428,7 +428,7 @@ The scan does not require access to the production database, AWS credentials, or
 
 Dependabot provides a complementary dependency maintenance mechanism, which is be [documented separately](./03-dependabot.md).
 
-#### **NIST SSDF alignment**
+#### **4.3.7 NIST SSDF alignment**
 
 | Practice | Application                                                |
 | -------- | ---------------------------------------------------------- |
@@ -438,7 +438,7 @@ Dependabot provides a complementary dependency maintenance mechanism, which is b
 | RV.1     | Identify potential vulnerabilities                         |
 | RV.2     | Prioritize vulnerabilities through severity-based policies |
 
-### 4.3.5 SBOM Validation and Remediation
+#### **4.3.8 SBOM Validation and Remediation**
 
 During manual inspection of the generated CycloneDX SBOM, it was discovered that the component and dependency inventories were empty, despite successful execution of the SCA workflow.
 
@@ -475,7 +475,7 @@ This job combines three complementary technologies:
 | Open Policy Agent (OPA) | Enforce custom infrastructure policies                   |
 | Rego                    | Express infrastructure governance requirements as code   |
 
-### **4.4.1 Execution architecture**
+#### **4.4.1 Execution architecture**
 
 - **Terraform configuration**: main.tf and logging.tf
 - **Terraform initialization**: Install locked provider dependencies
@@ -486,7 +486,7 @@ This job combines three complementary technologies:
 - **OPA and Rego**: Evaluate project-specific governance requirements
 - **Security decision**: Fail the job when policy violations exist
 
-### **4.4.2 Job configuration**
+#### **4.4.2 Job configuration**
 
 ```yaml
   iac-policy:
@@ -513,7 +513,7 @@ The relevant repository files are:
 | `checkov-before.txt`                                                                                                                      | Initial infrastructure assessment       |
 | `checkov-after.txt`                                                                                                                       | Post-remediation assessment             |
 
-### **4.4.3 Terraform initialization and validation**
+#### **4.4.3 Terraform initialization and validation**
 
 ```yaml
       - name: Checkout repository
@@ -547,7 +547,7 @@ Terraform validation establishes that the infrastructure configuration is struct
 
 That is the responsibility of our subsequent security checks.
 
-### **4.4.4 Infrastructure security scanning with Checkov**
+#### **4.4.4 Infrastructure security scanning with Checkov**
 
 ```yaml
       - name: Set up Python
@@ -615,7 +615,7 @@ The KMS exception applies to the logging bucket. The primary bucket remains conf
 
 That distinction is particularly valuable in the NIST assessment.
 
-### **4.4.5 Speculative infrastructure planning**
+#### **4.4.5 Speculative infrastructure planning**
 
 ```yaml
       - name: Terraform plan
@@ -677,7 +677,7 @@ The workflow contains no `terraform apply` command.
 
 #### **4.4.6 Policy as Code with Open Policy Agent**
 
-```
+```yaml
       - name: Set up OPA
         uses: open-policy-agent/setup-opa@b2b258e089860efaadaaf71bf6e3aecb4a3eeff1
         with:
@@ -693,7 +693,7 @@ The workflow contains no `terraform apply` command.
             --data policy.rego \
             --input tfplan.json \
             --format pretty \
-            'data.main.deny[_]'
+            'data.main.deny[_]' | tee opa-report.txt
 ```
 
 Checkov evaluates established infrastructure security rules. OPA allows us to define and enforce our own requirements.
@@ -702,7 +702,7 @@ Our project-specific requirement is that proposed S3 buckets must have a nonempt
 
 The actual implementation in `policy.rego`, excluding explanatory comments, is:
 
-```
+```rego
 package main
 
 import rego.v1
@@ -737,13 +737,13 @@ valid_project_tag(tags) if {
 
 The critical enforcement mechanism is:
 
-```
+```shell 
 opa eval \
-  --fail-defined \
-  --data policy.rego \
-  --input tfplan.json \
-  --format pretty \
-  'data.main.deny[_]'
+    --fail-defined \
+    --data policy.rego \
+    --input tfplan.json \
+    --format pretty \
+    'data.main.deny[_]' | tee opa-report.txt
 ```
 
 | Argument              | Purpose                                                          |
@@ -758,7 +758,7 @@ When the policy produces a denial message, OPA returns a failing exit status. Gi
 
 This converts infrastructure governance from a written recommendation into an automatically enforced security requirement.
 
-#### **Security considerations**
+#### **4.4.8 Security considerations**
 
 The IaC and PaC job demonstrates two different types of preventive control.
 
@@ -770,7 +770,7 @@ The IaC and PaC job demonstrates two different types of preventive control.
 | Change control                                | Failed assessments prevent successful pre-merge validation |
 | Dependency integrity                          | Terraform uses a committed provider lock file              |
 
-#### **Limitations and residual risk**
+#### **4.4.9 Limitations and residual risk**
 
 | Limitation                         | Implication                                                                            |
 | ---------------------------------- | -------------------------------------------------------------------------------------- |
@@ -784,7 +784,7 @@ The IaC and PaC job demonstrates two different types of preventive control.
 
 That second-to-last distinction matters especially. Our Terraform configuration demonstrates secure infrastructure development, and its security checks are actively integrated into CI. However, it is not the configuration managing our current Lightsail production service.
 
-#### **NIST SSDF alignment**
+#### **4.4.10 NIST SSDF alignment**
 
 | Practice | Application                                                         |
 | -------- | ------------------------------------------------------------------- |
