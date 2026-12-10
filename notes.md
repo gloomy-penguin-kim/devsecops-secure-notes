@@ -234,3 +234,6 @@ TRUNCATE TABLE notes, users RESTART IDENTITY;
 |6|Consistent API error handling|Return controlled JSON errors instead of leaking internal details|Medium
 |7|Authenticated ZAP testing|Test the actual running application for security weaknesses|Medium
 |8|Shared rate-limit storage|Make throttling reliable across multiple Gunicorn workers or containers|Medium
+
+
+

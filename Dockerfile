@@ -16,7 +16,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Install certificates and patched Debian security packages
+# Install certificates and patched Debian security packages 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates=20250419+deb13u1 \
@@ -24,7 +24,9 @@ RUN apt-get update \
         openssl=3.5.10-1~deb13u1 \
         libssl3t64=3.5.10-1~deb13u1 \
         openssl-provider-legacy=3.5.10-1~deb13u1 \
-    && rm -rf /var/lib/apt/lists/*    
+        libc-bin=2.41-12+deb13u6 \
+        libc6=2.41-12+deb13u6 \
+    && rm -rf /var/lib/apt/lists/*
 
 # Create unprivileged application user
 RUN groupadd --gid 1001 appgroup \
