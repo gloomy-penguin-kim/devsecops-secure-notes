@@ -3,10 +3,8 @@ import secrets
 from uuid import uuid4
 
 import pytest
-import requests
+import requests  
 
-# $env:SECURENOTES_BASE_URL = "https://securenotes-api.xb8nptj5vmv90.us-east-1.cs.amazonlightsail.com"
-# python -m pytest integration/ -v
 
 ############################################################
 # Configuration and test fixtures
@@ -94,6 +92,20 @@ def test_invalid_token(api):
     assert response.status_code == 422
     assert response.json()["error"] == "invalid_token"
 
+    
+def test_logout_revokes_token(api, make_user):
+    headers = make_user()
+
+    response = api("GET", "/notes", headers=headers)
+    assert response.status_code == 200
+
+    response = api("DELETE", "/logout", headers=headers)
+    assert response.status_code == 200
+
+    response = api("GET", "/notes", headers=headers)
+    assert response.status_code == 401
+    assert response.json()["error"] == "token_revoked"
+    
 
 ############################################################
 # Full CRUD and BOLA Intgegration
