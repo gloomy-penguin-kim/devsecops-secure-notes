@@ -301,6 +301,8 @@ Identify known vulnerabilities in third-party software dependencies and generate
         with:
           name: sbom
           path: sbom.json
+          retention-days: 90
+          if-no-files-found: error
 
       - name: Validate SBOM contains components
         run: |
@@ -440,21 +442,18 @@ Dependabot provides a complementary dependency maintenance mechanism, which is b
 
 #### **4.3.8 SBOM Validation and Remediation**
 
-During manual inspection of the generated CycloneDX SBOM, it was discovered that the component and dependency inventories were empty, despite successful execution of the SCA workflow.
+During manual inspection of the generated CycloneDX SBOM, it was discovered that the component and dependency inventories were empty, despite successful execution of the SCA workflow. Initially, the report showed zero components listed in its output.  
 
 The underlying issue was the use of unversioned Python dependency declarations in requirements.txt. Without resolved package versions, Trivy could not establish an adequate software component inventory.
 
 The following corrective measures were implemented:
 
-Resolve application dependencies within an isolated Python 3.13 virtual environment.
+- Resolve application dependencies within an isolated Python 3.13 virtual environment.
+- Generate a temporary dependency manifest using pip freeze.
+- Perform SBOM generation and vulnerability analysis against the resolved dependency manifest.
+- Introduce a validation step that rejects an empty SBOM.
 
-Generate a temporary dependency manifest using pip freeze.
-
-Perform SBOM generation and vulnerability analysis against the resolved dependency manifest.
-
-Introduce a validation step that rejects an empty SBOM.
-
-The subsequent vulnerability scan successfully recognized the Python dependency manifest and reported zero CRITICAL vulnerabilities.
+The subsequent vulnerability scan successfully recognized the Python dependency manifest and reported zero CRITICAL vulnerabilities.  There are a verified inventory of 23 components in the remediated SBOM report.  
 
 License detection was skipped because installed Python package metadata was unavailable within the scanner container. License compliance assessment remains outside the current project scope.
 
@@ -678,22 +677,66 @@ The workflow contains no `terraform apply` command.
 #### **4.4.6 Policy as Code with Open Policy Agent**
 
 ```yaml
+ 
       - name: Set up OPA
         uses: open-policy-agent/setup-opa@b2b258e089860efaadaaf71bf6e3aecb4a3eeff1
         with:
           version: "1.23.0"
-
+ 
       - name: Validate Rego policy
         run: opa check policy.rego
-
+ 
       - name: Run OPA policy check
+        shell: bash
         run: |
+          set -euo pipefail
+
+          # Evaluate the complete set of policy violations.
           opa eval \
-            --fail-defined \
+            --fail \
             --data policy.rego \
             --input tfplan.json \
-            --format pretty \
-            'data.main.deny[_]' | tee opa-report.txt
+            --format raw \
+            'data.main.deny' > opa-violations.json
+
+          # Validate the expected result structure.
+          jq -e 'type == "array"' opa-violations.json > /dev/null
+
+          COUNT=$(jq 'length' opa-violations.json)
+
+          {
+            echo "OPA Infrastructure Security Assessment"
+            echo "======================================"
+            echo "Policy: policy.rego"
+            echo "Commit: $GITHUB_SHA"
+            echo "Timestamp: $(date -u +%FT%TZ)"
+            echo "Violations detected: $COUNT"
+            echo ""
+
+            if [ "$COUNT" -eq 0 ]; then
+              echo "Result: PASS"
+              echo "No infrastructure policy violations detected."
+            else
+              echo "Result: FAIL"
+              jq -r '.[]' opa-violations.json
+            fi
+          } | tee opa-report.txt
+
+          if [ "$COUNT" -gt 0 ]; then
+            exit 1
+          fi
+            
+      - name: Upload infrastructure security reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: authenticated-terraform-policy-report
+          path: |
+            infrastructure/checkov-report.json
+            infrastructure/opa-report.txt
+            infrastructure/opa-violations.json
+          retention-days: 30
+          if-no-files-found: warn
 ```
 
 Checkov evaluates established infrastructure security rules. OPA allows us to define and enforce our own requirements.
@@ -752,11 +795,21 @@ opa eval \
 | `--data policy.rego`  | Loads the project's governance policy                            |
 | `--input tfplan.json` | Provides the proposed infrastructure changes                     |
 | `--format pretty`     | Produces human-readable results                                  |
-| `'data.main.deny[_]'` | Queries individual policy violations                             |
+| `'data.main.deny[_]'` | Queries individual policy violations                             | 
 
-When the policy produces a denial message, OPA returns a failing exit status. GitHub Actions consequently marks the job as failed.
+When the policy produces a denial message, OPA returns a failing exit status. GitHub Actions consequently marks the job as failed.  
+
+`opa eval` exits 0 on a successful evaluation by default unless passed `--fail` (non-zero on undefined/empty results or errors) or `--fail-defined` (non-zero on defined/non-empty results or errors).
+
+|Exit Code|Reason|
+|--|--|
+|0|The query evaluates to udnefined or empty (no violations found)|
+|1|The query evaluates to a defined value (violations found) or an expression built function
+|Non-Zero|General command line errors, invalid glags, or parsing issues in policy.rego
 
 This converts infrastructure governance from a written recommendation into an automatically enforced security requirement.
+
+
 
 #### **4.4.8 Security considerations**
 
@@ -780,9 +833,8 @@ The IaC and PaC job demonstrates two different types of preventive control.
 | Documented Checkov exceptions      | Certain security requirements remain intentionally unenforced                          |
 | No live configuration refresh      | Infrastructure drift is not assessed                                                   |
 | Separate production infrastructure | The current Lightsail service is not provisioned by these Terraform files              |
-| No explicit report artifact upload | Assessment output remains in workflow logs rather than dedicated retained report files |
 
-That second-to-last distinction matters especially. Our Terraform configuration demonstrates secure infrastructure development, and its security checks are actively integrated into CI. However, it is not the configuration managing our current Lightsail production service.
+That second-to-last distinction matters especially. The Terraform configuration demonstrates secure infrastructure development, and its security checks are actively integrated into CI. However, it is not the configuration managing the current Lightsail production service.
 
 #### **4.4.10 NIST SSDF alignment**
 
@@ -796,3 +848,356 @@ That second-to-last distinction matters especially. Our Terraform configuration 
 | RV.2     | Identify, prioritize and remediate infrastructure security findings |
 
 These mappings represent contributions toward SSDF practices, not certification of complete compliance.
+
+#### 4.4.11 Infrastructure Security Evidence and Artifact Retention
+
+Infrastructure security assessments are retained as GitHub Actions artifacts for 30 days.
+
+| Artifact | Purpose |
+| --- | --- |
+| `checkov-report.json` | Structured infrastructure security assessment |
+| `opa-report.txt` | Human-readable policy assessment and security decision |
+| `opa-violations.json` | Machine-readable collection of policy violations |
+
+The artifact upload step uses `if: always()` to preserve available assessment evidence even when a preceding security check fails.
+
+Raw Terraform plans (`tfplan.binary` and `tfplan.json`) are not uploaded because Terraform plans may contain sensitive configuration information.
+
+A separate workflow, `terraform-plan.yml`, provides authenticated infrastructure planning using temporary AWS credentials obtained through GitHub OIDC. This preserves the credential-free execution boundary of the existing `iac-policy` job.
+
+## **4.5 Container Security Validation (**`container-check`**)**
+
+#### **Objective**
+
+Validate the security, build integrity, and basic runtime behavior of the SecureNotes container image before allowing application changes to proceed to dynamic security testing and production deployment.
+
+The job combines three security assessment mechanisms:
+
+| Technology | Responsibility                                      |
+| ---------- | --------------------------------------------------- |
+| Hadolint   | Static analysis of Dockerfile configuration         |
+| Docker     | Container image construction and runtime validation |
+| Trivy      | Container image vulnerability assessment            |
+
+#### **4.5.1 Execution architecture**
+
+<picture>
+<img src="../images/workflow-container-check-execution-arch.svg" alt="Security.yml workflow - container-check job" style="background-color: #ffffff; padding: 10px; border-radius: 6px;">
+</picture>
+
+#### **4.5.2 Job configuration**
+
+```yaml
+  container-check:
+    if: ${{ github.event_name != 'push' }}
+    needs: [pytest, semgrep, sca, iac-policy]
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
+```
+
+| Configuration    | Purpose                                                                |
+| ---------------- | ---------------------------------------------------------------------- |
+| `if`             | Excludes ordinary push events                                          |
+| `needs`          | Requires successful completion of the four preceding security jobs     |
+| `runs-on`        | Establishes the GitHub-hosted execution environment                    |
+| `contents: read` | Restricts repository permissions                                       |
+| `IMAGE`          | Identifies the candidate container image using the workflow commit SHA |
+
+Unlike the production container workflow, this job does not publish the image to a container registry.
+
+Although the image name begins with `ghcr.io`, it remains a local Docker image on the runner. Naming an image using a registry-qualified tag does not publish it.
+
+#### **4.5.3 Dockerfile static analysis**
+
+```yaml
+      - name: Lint Dockerfile with Hadolint
+        run: |
+          docker run --rm -i hadolint/hadolint < Dockerfile
+```
+
+Hadolint performs static analysis of Dockerfile instructions and identifies potentially problematic container construction practices.
+
+| Argument                        | Purpose                                              |
+| ------------------------------- | ---------------------------------------------------- |
+| `docker run --rm`               | Executes Hadolint in a disposable container          |
+| `-i`                            | Keeps standard input available                       |
+| `hadolint/hadolint`             | Specifies the Hadolint container image               |
+| `<escape><</escape> Dockerfile` | Redirects Dockerfile contents into the analysis tool |
+
+Hadolint contributes to container security by identifying issues involving package management, image construction, shell commands, and other Dockerfile best practices.
+
+It does not build the image, evaluate its runtime behavior, or identify every vulnerable installed component. Those responsibilities belong to Docker and Trivy.
+
+#### **4.5.4 Container image construction**
+
+```yaml
+      - name: Build image
+        run: docker build -t "$IMAGE" .
+```
+
+The application image is constructed using the repository's Dockerfile and assigned the commit-specific image tag.
+
+Our existing Dockerfile incorporates several security-oriented design decisions.
+
+| Control                             | Security benefit                                              |
+| ----------------------------------- | ------------------------------------------------------------- |
+| Multi-stage build                   | Excludes unnecessary build-stage files from the runtime image |
+| Python slim base image              | Reduces unnecessary operating system components               |
+| Patched Debian packages             | Addresses identified operating system vulnerabilities         |
+| Non-root application user           | Reduces privileges within the running container               |
+| Removal of pip                      | Reduces unnecessary package-management functionality          |
+| Restricted application file copying | Excludes unrelated repository contents from the runtime image |
+
+These controls reduce the container's attack surface and support more predictable runtime behavior.
+
+The Dockerfile itself deserves separate documentation eventually, since its security decisions apply to both `security.yml` and `container.yml`.
+
+#### **4.5.5 Hardened container smoke test**
+
+```
+      - name: Smoke test container
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          trap 'docker logs smoke-test || true; docker rm -f smoke-test || true' EXIT
+
+          docker run -d \
+            --name smoke-test \
+            --read-only \
+            --cap-drop=ALL \
+            --tmpfs /tmp \
+            -e DATABASE_URL="sqlite:///:memory:" \
+            -e JWT_SECRET_KEY="$(openssl rand -hex 32)" \
+            -p 127.0.0.1:5000:5000 \
+            "$IMAGE"
+
+          curl --fail --silent --show-error \
+            --retry 15 \
+            --retry-delay 2 \
+            --retry-all-errors \
+            --max-time 5 \
+            http://127.0.0.1:5000/health
+
+          echo ""
+          echo "Container smoke test passed"
+```
+
+The smoke test establishes that the application can initialize and respond to HTTP requests while operating under restrictive container security conditions.
+
+**Container smoke test security boundary.**
+
+<img src="../images/workflow-container-check-execution-specs.svg" alt="GitHub Security Workflow - container-check specs"  style="background-color: #ffffff; padding: 10px; border-radius: 6px;">
+
+No production database connection or production JWT secret is required.
+
+**Container runtime security controls**
+
+| Configuration          | Security purpose                                                |
+| ---------------------- | --------------------------------------------------------------- |
+| `--read-only`          | Prevents modification of the container root filesystem          |
+| `--cap-drop=ALL`       | Removes Linux capabilities from the container's capability sets |
+| `--tmpfs /tmp`         | Provides temporary writable storage in memory                   |
+| `sqlite:///:memory:`   | Avoids using production database resources                      |
+| `openssl rand -hex 32` | Generates a temporary 256-bit JWT secret                        |
+| `127.0.0.1:5000:5000`  | Restricts published port accessibility to the local host        |
+
+**Shell execution and cleanup**
+
+The following Bash statement enables stricter error handling:
+
+```bash
+set -euo pipefail
+```
+
+| Option     | Purpose                                   |
+| ---------- | ----------------------------------------- |
+| `-e`       | Exits on unhandled command failures       |
+| `-u`       | Treats undefined variables as errors      |
+| `pipefail` | Detects failures within command pipelines |
+
+The cleanup mechanism is:
+
+```bash
+trap 'docker logs smoke-test || true; docker rm -f smoke-test || true' EXIT
+```
+
+When the shell exits, it attempts to display the container logs and remove the temporary container.
+
+This supports troubleshooting and reduces the likelihood of abandoned test containers. The `|| true` expressions prevent cleanup failures from replacing the original test result.
+
+**Application readiness verification**
+
+| curl argument        | Purpose                                       |
+| -------------------- | --------------------------------------------- |
+| `--fail`             | Returns a failing exit status for HTTP errors |
+| `--silent`           | Suppresses progress information               |
+| `--show-error`       | Displays errors despite silent mode           |
+| `--retry 15`         | Allows up to 15 retries                       |
+| `--retry-delay 2`    | Waits two seconds between retries             |
+| `--retry-all-errors` | Extends retries to other transfer failures    |
+| `--max-time 5`       | Limits individual transfer duration           |
+
+The smoke test verifies basic application startup and HTTP availability. It does not independently establish complete API functionality, database connectivity, or authorization correctness.
+
+#### **4.5.6 Container vulnerability assessment**
+
+```yaml
+      - name: Generate Trivy JSON report
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            aquasec/trivy:0.76.2 image \
+            --image-src docker \
+            --scanners vuln \
+            --severity HIGH,CRITICAL \
+            --format json \
+            --output /workspace/trivy-report.json \
+            --exit-code 0 \
+            "$IMAGE"
+```
+
+Unlike the filesystem-based SCA assessment in section 4.3, this assessment examines the constructed container image.
+
+| Configuration              | Purpose                                                                     |
+| -------------------------- | --------------------------------------------------------------------------- |
+| Docker socket mount        | Allows Trivy to inspect the locally constructed image                       |
+| Workspace mount            | Provides a destination for the generated report                             |
+| `image`                    | Selects container image analysis                                            |
+| `--image-src docker`       | Retrieves the image from the local Docker daemon                            |
+| `--scanners vuln`          | Enables vulnerability assessment                                            |
+| `--severity HIGH,CRITICAL` | Includes the two highest vulnerability severity categories                  |
+| `--format json`            | Generates structured assessment evidence                                    |
+| `--exit-code 0`            | Prevents vulnerability findings themselves from failing this reporting step |
+
+The first scan intentionally separates vulnerability identification from vulnerability enforcement.
+
+This allows the complete HIGH and CRITICAL vulnerability inventory to be retained before applying the project's blocking criteria.
+
+#### **4.5.7 Vulnerability report retention**
+
+```yaml
+      - name: Upload Trivy vulnerability report
+        id: upload-trivy
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: trivy-vulnerability-report
+          path: trivy-report.json
+          if-no-files-found: warn
+          retention-days: 30
+```
+
+The report is retained for 30 days and can be used to investigate vulnerability findings, compare assessments, and verify remediation.
+
+The `if: always()` condition attempts to preserve the report even when a preceding step fails.
+
+The `id: upload-trivy` configuration also allows subsequent steps to access the artifact upload outputs.
+
+#### **4.5.8 Automated security assessment summary**
+
+GitHub Actions provides the `$GITHUB_STEP_SUMMARY` environment variable, which permits workflow steps to generate Markdown-formatted summaries.
+
+The workflow extracts three metrics from the Trivy JSON report.
+
+```bash
+HIGH=$(jq '[.Results[]?.Vulnerabilities[]? |
+  select(.Severity == "HIGH")] | length' trivy-report.json)
+
+CRITICAL=$(jq '[.Results[]?.Vulnerabilities[]? |
+  select(.Severity == "CRITICAL")] | length' trivy-report.json)
+
+FIXABLE=$(jq '[.Results[]?.Vulnerabilities[]? |
+  select((.Severity == "HIGH" or .Severity == "CRITICAL")
+  and (.FixedVersion // "") != "")] |
+  length' trivy-report.json)
+```
+
+| Metric                | Interpretation                                                 |
+| --------------------- | -------------------------------------------------------------- |
+| HIGH                  | Number of reported HIGH-severity findings                      |
+| CRITICAL              | Number of reported CRITICAL-severity findings                  |
+| With identified fixes | HIGH or CRITICAL findings containing a nonempty `FixedVersion` |
+
+#### **4.5.9 Container vulnerability enforcement**
+
+```yaml
+      - name: Block fixable HIGH and CRITICAL vulnerabilities
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.76.2 image \
+            --image-src docker \
+            --scanners vuln \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --exit-code 1 \
+            "$IMAGE"
+```
+
+The second Trivy scan establishes the actual container vulnerability security gate.
+
+| Configuration              | Security significance                                              |
+| -------------------------- | ------------------------------------------------------------------ |
+| `--severity HIGH,CRITICAL` | Defines the vulnerability severity threshold                       |
+| `--ignore-unfixed`         | Excludes vulnerabilities without identified fixes from enforcement |
+| `--exit-code 1`            | Fails the job when qualifying vulnerabilities are detected         |
+
+Our policy can therefore be expressed as:
+
+$$
+\text{Block} = \text{HIGH or CRITICAL} \land \text{Fix available}
+$$
+
+Unfixed vulnerabilities remain visible in the previously generated report but do not automatically block the release under this policy.
+
+This represents an accepted residual risk. Such findings still require assessment and monitoring.
+
+#### **4.5.10 Security considerations**
+
+| Security mechanism            | Implementation                              |
+| ----------------------------- | ------------------------------------------- |
+| Secure container construction | Dockerfile and Hadolint                     |
+| Runtime privilege reduction   | Non-root execution and dropped capabilities |
+| Filesystem protection         | Read-only root filesystem                   |
+| Credential isolation          | Temporary JWT secret and SQLite             |
+| Network exposure reduction    | Localhost port binding                      |
+| Vulnerability transparency    | Trivy JSON report                           |
+| Security evidence retention   | GitHub Actions artifacts                    |
+| Automated enforcement         | Vulnerability-based exit codes              |
+
+#### **4.5.11 Limitations and residual risk**
+
+| Limitation                          | Implication                                                                   |
+| ----------------------------------- | ----------------------------------------------------------------------------- |
+| Unpinned Hadolint container         | Scanner behavior may change between executions                                |
+| Mutable Python base image tag       | Different builds may retrieve different base image contents                   |
+| Unpinned Python dependencies        | Resolved dependencies may differ between builds                               |
+| Basic health endpoint               | Does not establish complete application functionality                         |
+| Docker socket access                | Trivy receives powerful access to the runner's Docker daemon                  |
+| Unfixed vulnerabilities             | Certain HIGH and CRITICAL findings remain nonblocking                         |
+| No container-level SBOM in this job | The existing dependency SBOM does not inventory the complete image            |
+| Independent release build           | The image built after merging may differ from the pre-merge candidate         |
+| Runtime configuration differences   | Smoke test restrictions are not necessarily enforced identically by Lightsail |
+
+The independent production build is particularly important because it explains why `container.yml` repeats container security assessments before publication.
+
+#### **4.5.12 NIST SSDF alignment**
+
+| Practice | Application                                                   |
+| -------- | ------------------------------------------------------------- |
+| PO.3     | Maintain supporting development and security toolchains       |
+| PO.4     | Define and enforce container security criteria                |
+| PW\.6    | Configure software construction processes to improve security |
+| PW\.7    | Analyze Dockerfile configuration                              |
+| PW\.8    | Test executable container images                              |
+| RV.1     | Identify container vulnerabilities                            |
+| RV.2     | Prioritize and remediate container vulnerabilities            |
+
+
