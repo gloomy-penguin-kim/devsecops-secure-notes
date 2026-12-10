@@ -30,3 +30,31 @@ aws ecr put-image-tag-mutability `
 |**PW.7**: Review and analyze code|Semgrep SAST
 |**PW.8**: Test executable code|Pytest, smoke tests, authorization regression tests
 |**RV.1, RV.2**: Identify and respond to vulnerabilities|Vulnerability findings, triage, remediation, documented acceptance of unfixed vulnerabilities
+
+
+
+# python -m pytest -v `
+#     --cov=app `
+#     --cov=models `
+#     --cov=security_events `
+#     --cov-branch `
+#     --cov-report=term-missing `
+#     --cov-report=html
+
+# start htmlcov/index.html
+
+
+
+# Operation or failure	Code	Recommendation
+# Register successfully	201	Keep
+# Create note successfully	201	Keep
+# Login successfully	200	Keep
+# Update note successfully	200	Keep
+# Delete note successfully	204	Keep, no JSON body needed
+# Invalid registration or note content	400	Keep
+# Incorrect username or password	401	Keep
+# Duplicate username	409	Keep
+# Bob attempts to update Alice's note	404	Keep
+# Too many login attempts	429	Keep
+# Unexpected SQLAlchemy error	500	Keep
+# Database connection failure	503	Keep

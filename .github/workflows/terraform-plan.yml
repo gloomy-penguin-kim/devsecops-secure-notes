@@ -1,0 +1,92 @@
+name: Authenticated Terraform Planning
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  terraform-plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      id-token: write
+
+    defaults:
+      run:
+        working-directory: infrastructure
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: "1.17.2"
+          terraform_wrapper: false
+
+      - name: Terraform init
+        run: terraform init -input=false -lockfile=readonly
+
+      - name: Terraform validate
+        run: terraform validate
+
+      - name: Configure AWS credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@a7f813323b74cca5ad725a7438839cc3654d731d
+        with:
+          role-to-assume: arn:aws:iam::973750561741:role/github-actions-terraform-plan
+          aws-region: us-east-1
+          role-session-name: terraform-plan-${{ github.run_id }}
+          role-duration-seconds: 900
+
+      - name: Verify AWS identity
+        run: aws sts get-caller-identity
+
+      - name: Generate authenticated Terraform plan
+        run: |
+          terraform plan \
+            -input=false \
+            -var="ci_mode=false" \
+            -out=tfplan.binary
+
+      - name: Convert plan to JSON
+        run: terraform show -json tfplan.binary > tfplan.json
+
+      - name: Set up OPA
+        uses: open-policy-agent/setup-opa@b2b258e089860efaadaaf71bf6e3aecb4a3eeff1
+        with:
+          version: "1.23.0"
+
+      - name: Validate Rego policy
+        run: opa check policy.rego
+
+      - name: Run OPA policy check
+        run: |
+          set -o pipefail
+
+          opa eval \
+            --fail-defined \
+            --data policy.rego \
+            --input tfplan.json \
+            --format pretty \
+            'data.main.deny[_]' | tee opa-report.txt
+
+      - name: Upload OPA assessment
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: authenticated-terraform-policy-report
+          path: infrastructure/opa-report.txt
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Remove temporary Terraform plan files
+        if: always()
+        run: rm -f tfplan.binary tfplan.json
