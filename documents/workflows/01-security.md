@@ -1,0 +1,778 @@
+# `security.yml`: Continuous integration and security gates
+
+## 1. Workflow Architecture 
+
+This workflow is responsible for running several tests on the repository code which is responsible for functional testing and security validation.  It containts six testing/verification jobs and one final security gae job with a seingle step that enforces that all previous jobs have completed successfully.  
+
+![Security.yml workflow architecture](../images/workflows-security-yml.png)
+
+## 2. Workflow triggers
+
+The head of the file states that levels of autmated security are deliberately established:
+
+- **Rapid developer feedback**: Feature branch pushes execute Python tests and static analysis without running the entire security pipeline on every commit.
+
+- **Comprehensive pre-merge validation**: Pull requests targeting main execute the complete security pipeline.
+
+Manual execution also permits comprehensive testing without opening a pull request, although the final aggregate security-gate job is specific to pull requests.
+
+```yaml
+name: SecureNotes Security Validation
+
+on:
+  push:
+    branches-ignore:
+      - main
+      - 'dependabot/**'
+
+  pull_request:
+    branches: [main]
+
+  workflow_dispatch:
+```
+
+This configuration establishes the three different execution scenarios.
+
+| Job               | Feature push | PR to main | Manual dispatch |
+| ----------------- | ------------ | ---------- | --------------- |
+| `pytest`          | ✓            | ✓          | ✓               |
+| `semgrep`         | ✓            | ✓          | ✓               |
+| `sca`             |              | ✓          | ✓               |
+| `iac-policy`      |              | ✓          | ✓               |
+| `container-check` |              | ✓          | ✓               |
+| `dast`            |              | ✓          | ✓               |
+| `security-gate`   |              | ✓          |                 |
+
+The table represents jobs eligible to execute. Downstream jobs can still be skipped if their dependencies fail.
+
+## 3. Workflow permissions 
+
+```yaml 
+permissions:
+  contents: read
+```
+
+The security validation workflow receives read-only repository permissions by default.
+
+Unlike the deployment workflow, it does not require permission to publish container images, generate AWS credentials, or modify production infrastructure.
+
+This is an important **least-privilege and separation-of-responsibilities** decision.
+
+| Capability                     | Security workflow | Deployment workflow |
+| ------------------------------ | ----------------- | ------------------- |
+| Read source code               | Yes               | Yes                 |
+| Execute application tests      | Yes               | Yes                 |
+| Scan for vulnerabilities       | Yes               | Yes                 |
+| Publish container images       | No                | Yes                 |
+| Sign release artifacts         | No                | Yes                 |
+| Authenticate to AWS using OIDC | No                | Yes                 |
+| Modify production deployments  | No                | Yes                 |
+
+## 4. Job-Level Implementation 
+
+| Job               | Security technology     | Function                                         |
+| ----------------- | ----------------------- | ------------------------------------------------ |
+| `pytest`          | Pytest                  | Functional and security regression testing       |
+| `semgrep`         | Semgrep                 | Static application security testing              |
+| `sca`             | Trivy                   | Dependency scanning and CycloneDX SBOM           |
+| `iac-policy`      | Terraform, Checkov, OPA | Infrastructure validation and policy enforcement |
+| `container-check` | Hadolint, Docker, Trivy | Container security validation                    |
+| `dast`            | OWASP ZAP               | Dynamic application security testing             |
+| `security-gate`   | jq, GitHub Actions      | Aggregate security decision                      |
+
+### 4.1 Python Testing and Syntax Validation (`pytest`)
+
+#### 4.1.1 Objective
+
+Validate application functionality and existing security controls before allowing changes to progress through the security pipeline.
+
+#### Configuration
+
+```yaml
+  pytest:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Check Python syntax
+        run: python -m compileall app.py models.py
+
+      - name: Run tests
+        run: python -m pytest -v
+```
+
+#### 4.1.2 Execution Sequence
+
+- **Checkout Repository**: retrieve the soruce code
+- **Configure Python 3.12**: establish the test execution environment
+- **Install dependencies**: install application and testing requirements
+- **Compile Python source**: ientify syntax errors in app.py and models.py
+- **Execute Pytest**: validate functionality and security controls 
+
+#### 4.1.3 Configuration analysis
+
+| Configuration              | Purpose                                                         |
+| -------------------------- | --------------------------------------------------------------- |
+| `runs-on: ubuntu-latest`   | Provides an isolated GitHub-hosted runner                       |
+| `actions/checkout@SHA`     | Retrieves source using a pinned action revision                 |
+| `actions/setup-python@SHA` | Configures Python using a pinned action revision                |
+| `python-version: '3.12'`   | Establishes the Python testing version                          |
+| `cache: 'pip'`             | Reduces repeated dependency downloads                           |
+| `requirements-dev.txt`     | Defines dependencies required for development and testing       |
+| `compileall`               | Detects Python compilation and syntax errors in specified files |
+| `pytest -v`                | Executes the test suite with verbose results                    |
+
+#### 4.1.4 **Security controls validated**
+
+The Pytest suite performs more than traditional application functionality testing. It also validates security behavior.
+
+| Test category             | Security objective                                  |
+| ------------------------- | --------------------------------------------------- |
+| User registration         | Validate account creation and input handling        |
+| Authentication            | Enforce valid credentials                           |
+| JWT validation            | Reject missing, malformed and expired tokens        |
+| JWT revocation            | Prevent reuse of revoked tokens                     |
+| Note ownership            | Prevent Broken Object Level Authorization (BOLA)    |
+| Unauthorized modification | Protect data integrity                              |
+| Unauthorized deletion     | Protect data availability and integrity             |
+| Error handling            | Verify predictable handling of invalid requests     |
+| Environment configuration | Detect missing or invalid application configuration |
+
+#### 4.1.5 **Security considerations**
+
+Pinning GitHub Actions to specific commit SHAs reduces the risk of unexpected changes to third-party workflow components.
+
+The Pytest job does not require production database credentials, AWS credentials, or registry write permissions.
+
+A nonzero exit code from compilation or testing causes the job to fail. During pull request validation, this prevents dependent security jobs from successfully completing and causes the aggregate security gate to fail.
+
+#### 4.1.6 **Limitations and residual risk**
+
+- Passing tests only establishes that the behaviors covered by the test suite work as expected.
+- Python 3.12 is used for CI testing, while the production integration testing job uses Python 3.13. This introduces a potential environment compatibility difference.
+- Compilation checks do not detect logical errors or vulnerabilities.
+- `ubuntu-latest` is a moving runner image rather than a completely fixed execution environment.
+
+#### 4.1.7 **NIST SSDF alignment**
+
+| Practice | Application                                      |
+| -------- | ------------------------------------------------ |
+| PO.3     | Maintain supporting development toolchains       |
+| PO.4     | Define criteria for software security checks     |
+| PW\.8    | Test executable code to identify vulnerabilities |
+| RV.2     | Verify remediation through regression testing    |
+
+### **4.2 Static Application Security Testing (**`semgrep`**)**
+
+#### 4.2.1 **Objective**
+
+Identify potentially insecure coding patterns and violations of project-specific security requirements through static analysis, without executing the application.
+
+#### 4.2.2 **Configuration**
+
+```
+  semgrep:
+    runs-on: ubuntu-latest
+
+    container:
+      image: semgrep/semgrep
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Run Semgrep
+        run: >
+          semgrep
+          --config auto
+          --config .semgrep/custom-rules.yml
+          --error .
+```
+
+#### 4.2.3 **Configuration analysis**
+
+| Configuration                        | Purpose                                                       |
+| ------------------------------------ | ------------------------------------------------------------- |
+| `container: image:`                  | Executes the job inside the Semgrep container                 |
+| `--config auto`                      | Uses automatically selected Semgrep rules                     |
+| `--config .semgrep/custom-rules.yml` | Includes project-specific security rules                      |
+| `--error`                            | Returns a failing exit status when findings are detected      |
+| `.`                                  | Scans the current repository directory, subject to exclusions |
+| `run: >`                             | Uses YAML folded scalar syntax to construct the command       |
+
+#### 4.2.4 **Static analysis architecture**
+
+<img src="../images/workflows-security-yml-semgrep.png" alt="Semgrep" width="550"/>
+
+#### 4.2.5 **Custom security rule integration**
+
+The project includes a custom Semgrep rule in `.semgrep/custom-rules.yml` that detects direct printing of raw HTTP request bodies.
+
+This addresses the potential exposure of:
+
+- User passwords and authentication credentials.
+- Private note content.
+- Other sensitive information submitted through HTTP requests.
+
+This represents a project-specific security requirement expressed as executable code rather than relying exclusively on developer awareness or manual code review.
+
+We'll document the actual rule implementation separately in `04-semgrep.md`.
+
+#### 4.2.6 **Security considerations**
+
+Semgrep operates as an early security gate. It executes alongside Pytest on feature branch pushes, providing feedback before a developer submits a pull request.
+
+Using the `--error` argument converts findings into enforceable pipeline failures rather than informational warnings.
+
+#### 4.2.7 **Limitations and residual risk**
+
+| Limitation                 | Implication                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------ |
+| Static analysis only       | Cannot fully evaluate runtime behavior                                                           |
+| Pattern-based detection    | May produce false positives or false negatives                                                   |
+| Custom rule coverage       | Detects specified request-printing patterns, not every possible sensitive-data logging mechanism |
+| Unpinned Semgrep container | Scanner implementation may change between executions                                             |
+| Automatic rule selection   | Rules may evolve independently of application changes                                            |
+
+The Semgrep container and automatic ruleset are not pinned to immutable versions. We should document this as a reproducibility limitation rather than modify the pipeline again right now.
+
+#### 4.2.8 **NIST SSDF alignment**
+
+| Practice | Application                                    |
+| -------- | ---------------------------------------------- |
+| PO.4     | Enforce defined security criteria              |
+| PW\.5    | Follow secure coding practices                 |
+| PW\.7    | Review and analyze human-readable code         |
+| RV.1     | Identify and confirm potential vulnerabilities |
+
+
+### **4.3 Software Composition Analysis (**`sca`**)**
+
+#### **Objective**
+
+Identify known vulnerabilities in third-party software dependencies and generate a Software Bill of Materials (SBOM) that provides visibility into the components used by SecureNotes.
+
+#### **Configuration**
+
+```
+  sca:
+    if: ${{ github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Generate SBOM
+        run: |
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/src" \
+            aquasec/trivy:0.76.2 fs \
+            --format cyclonedx \
+            --output /src/sbom.json /src
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sbom
+          path: sbom.json
+
+      - name: Scan for critical vulnerabilities
+        run: |
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/src:ro" \
+            aquasec/trivy:0.76.2 fs \
+            --scanners vuln \
+            --severity CRITICAL \
+            --exit-code 1 /src
+```
+
+#### **Execution sequence**
+
+<img src="../images/workflow-security-yml-sca.png" alt="SCA Execution Sequence" style="width:650px"> 
+
+### **4.3.1 SBOM generation**
+
+A Software Bill of Materials is a machine-readable inventory of software components and dependencies.
+
+An SBOM helps answer questions such as:
+
+- What third-party components are included in the application?
+- Which versions of those components are being used?
+- Is SecureNotes affected by a newly disclosed vulnerability?
+- Which components require investigation or replacement?
+
+The workflow uses the CycloneDX format to generate a structured JSON document that can be consumed by other security and dependency management tools.
+
+| Command argument                | Purpose                                                                     |
+| ------------------------------- | --------------------------------------------------------------------------- |
+| `docker run --rm`               | Executes Trivy in a temporary container and removes the container afterward |
+| `-v "${GITHUB_WORKSPACE}:/src"` | Makes the checked-out repository available to Trivy                         |
+| `aquasec/trivy:0.76.2`          | Selects a specific Trivy release                                            |
+| `fs`                            | Performs filesystem analysis                                                |
+| `--format cyclonedx`            | Generates a CycloneDX SBOM                                                  |
+| `--output /src/sbom.json`       | Writes the SBOM into the mounted repository directory                       |
+
+The workspace mount must be writable during SBOM generation because Trivy needs to create the output file.
+
+### **4.3.2 Artifact retention**
+
+```
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sbom
+          path: sbom.json
+```
+
+The generated SBOM is uploaded as a GitHub Actions artifact.
+
+This preserves the component inventory associated with a particular workflow execution and provides supporting evidence for subsequent security assessments.
+
+Generating and retaining the SBOM before executing the blocking vulnerability scan also means the inventory can remain available when that subsequent scan fails.
+
+No explicit retention period is configured here, so the artifact follows the applicable GitHub artifact retention settings.
+
+### **4.3.3 Vulnerability detection and enforcement**
+
+```
+docker run --rm \
+  -v "${GITHUB_WORKSPACE}:/src:ro" \
+  aquasec/trivy:0.76.2 fs \
+  --scanners vuln \
+  --severity CRITICAL \
+  --exit-code 1 /src
+```
+
+| Argument              | Security significance                                               |
+| --------------------- | ------------------------------------------------------------------- |
+| `:ro`                 | Prevents Trivy from modifying the mounted source directory          |
+| `--scanners vuln`     | Restricts analysis to vulnerability detection                       |
+| `--severity CRITICAL` | Establishes the vulnerability severity threshold                    |
+| `--exit-code 1`       | Causes the job to fail when qualifying vulnerabilities are detected |
+
+The vulnerability scan is therefore an enforceable security control rather than simply an informational report.
+
+### **4.3.4 Vulnerability threshold decisions**
+
+Our workflow deliberately applies different vulnerability policies at different stages.
+
+| Security stage                           | Blocking criteria                                       |
+| ---------------------------------------- | ------------------------------------------------------- |
+| Source dependency scan (`sca`)           | CRITICAL vulnerabilities                                |
+| Container image scan (`container-check`) | HIGH and CRITICAL vulnerabilities with identified fixes |
+| Production image scan (`container.yml`)  | HIGH and CRITICAL vulnerabilities with identified fixes |
+
+The source dependency scan does not use `--ignore-unfixed`, whereas the container scans do.
+
+This means a critical source dependency vulnerability can block the pipeline even when a fix is not currently available.
+
+**An SBOM is an inventory, not a vulnerability assessment.** Generating an SBOM does not establish that the listed components are secure. That is why our workflow separately performs vulnerability analysis and enforces an exit-code policy.
+
+### **Security considerations**
+
+Software Composition Analysis addresses risks inherited from third-party dependencies rather than vulnerabilities introduced exclusively through SecureNotes' own source code.
+
+Using a containerized scanner provides a consistent execution mechanism and reduces the need to install Trivy directly on each runner.
+
+The scan does not require access to the production database, AWS credentials, or deployment permissions.
+
+### **Limitations and residual risk**
+
+| Limitation                       | Implication                                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------------------------- |
+| Known vulnerability detection    | Previously undisclosed vulnerabilities may remain undetected                                |
+| Filesystem-based SBOM            | Does not necessarily represent every component in the final production image                |
+| CRITICAL-only source gate        | Lower-severity source dependency findings do not block this job                             |
+| Changing vulnerability databases | Scan results may change even when source code remains unchanged                             |
+| Version-tagged scanner           | The Trivy image is version-pinned but not digest-pinned                                     |
+| No scheduled SCA execution       | Newly disclosed vulnerabilities may remain unnoticed until the next applicable workflow run |
+
+Dependabot provides a complementary dependency maintenance mechanism, which we'll document separately.
+
+### **NIST SSDF alignment**
+
+| Practice | Application                                                |
+| -------- | ---------------------------------------------------------- |
+| PO.4     | Define and enforce security check criteria                 |
+| PS.3     | Preserve release-related security information              |
+| PW\.4    | Evaluate third-party software components                   |
+| RV.1     | Identify potential vulnerabilities                         |
+| RV.2     | Prioritize vulnerabilities through severity-based policies |
+
+## **4.4 Infrastructure as Code and Policy as Code (**`iac-policy`**)**
+
+### **Objective**
+
+Validate infrastructure configuration, identify known cloud security misconfigurations, and enforce project-specific infrastructure governance requirements before deployment.
+
+This job combines three complementary technologies:
+
+| Technology              | Responsibility                                           |
+| ----------------------- | -------------------------------------------------------- |
+| Terraform               | Define, validate and plan infrastructure                 |
+| Checkov                 | Identify known infrastructure security misconfigurations |
+| Open Policy Agent (OPA) | Enforce custom infrastructure policies                   |
+| Rego                    | Express infrastructure governance requirements as code   |
+
+#### **4.4.1 Execution architecture**
+
+**Terraform configuration**
+
+main.tf and logging.tf
+
+**Terraform initialization**
+
+Install locked provider dependencies
+
+**Terraform validation**
+
+Validate infrastructure configuration
+
+**Checkov**
+
+Identify infrastructure security misconfigurations
+
+**Terraform plan**
+
+Generate speculative infrastructure changes
+
+**Terraform JSON conversion**
+
+Produce machine-readable plan
+
+**OPA and Rego**
+
+Evaluate project-specific governance requirements
+
+**Security decision**
+
+Fail the job when policy violations exist
+
+#### **4.4.2 Job configuration**
+
+```
+  iac-policy:
+    if: ${{ github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: infrastructure
+```
+
+The job executes during pull request validation and manual workflow execution.
+
+The `working-directory` setting establishes `infrastructure/` as the default directory for shell commands within this job.
+
+The relevant repository files are:
+
+| File                                                                                                                                      | Purpose                                 |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| [`main.tf`](https://github.com/gloomy-penguin-kim/devsecops-secure-notes/blob/main/infrastructure/main.tf?utm_source=chatgpt.com)         | Primary S3 bucket infrastructure        |
+| [`logging.tf`](https://github.com/gloomy-penguin-kim/devsecops-secure-notes/blob/main/infrastructure/logging.tf?utm_source=chatgpt.com)   | Dedicated access logging infrastructure |
+| [`policy.rego`](https://github.com/gloomy-penguin-kim/devsecops-secure-notes/blob/main/infrastructure/policy.rego?utm_source=chatgpt.com) | Custom infrastructure governance policy |
+| `.terraform.lock.hcl`                                                                                                                     | Provider versions and package checksums |
+| `checkov-before.txt`                                                                                                                      | Initial infrastructure assessment       |
+| `checkov-after.txt`                                                                                                                       | Post-remediation assessment             |
+
+#### **4.4.3 Terraform initialization and validation**
+
+```
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: "1.17.2"
+          terraform_wrapper: false
+
+      - name: Terraform init
+        run: terraform init -input=false -lockfile=readonly
+
+      - name: Terraform validate
+        run: terraform validate
+```
+
+| Configuration                | Purpose                                                              |
+| ---------------------------- | -------------------------------------------------------------------- |
+| `persist-credentials: false` | Prevents checkout credentials from persisting in Git configuration   |
+| `terraform_version`          | Establishes a specific Terraform version                             |
+| `terraform_wrapper: false`   | Executes Terraform directly without the action's output wrapper      |
+| `-input=false`               | Prevents interactive input prompts                                   |
+| `-lockfile=readonly`         | Prevents Terraform from modifying the committed dependency lock file |
+| `terraform validate`         | Checks syntax and internal configuration consistency                 |
+
+Terraform validation establishes that the infrastructure configuration is structurally valid. It does not establish that the infrastructure is secure.
+
+That is the responsibility of our subsequent security checks.
+
+#### **4.4.4 Infrastructure security scanning with Checkov**
+
+```
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+
+      - name: Install Checkov
+        run: python -m pip install checkov==3.4.11
+
+      - name: Run Checkov
+        run: |
+          python -m checkov.main -d . \
+            --framework terraform \
+            --compact
+```
+
+Checkov performs static security analysis against the Terraform configuration.
+
+| Argument                | Purpose                                        |
+| ----------------------- | ---------------------------------------------- |
+| `checkov==3.4.11`       | Installs a specific tested release             |
+| `-d .`                  | Scans the current infrastructure directory     |
+| `--framework terraform` | Restricts analysis to Terraform configurations |
+| `--compact`             | Produces more concise scan output              |
+
+A failed Checkov assessment causes the job to fail unless the relevant finding has been explicitly excluded or suppressed.
+
+**Security controls implemented in the Terraform configuration**
+
+I reviewed your actual `main.tf` and `logging.tf` files again. You already documented the associated Checkov rules quite thoroughly within the source code.
+
+| Control                             | Checkov rule |
+| ----------------------------------- | ------------ |
+| S3 public access restrictions       | CKV2_AWS_6   |
+| Block public ACLs                   | CKV_AWS_53   |
+| Block public policies               | CKV_AWS_54   |
+| Ignore public ACLs                  | CKV_AWS_55   |
+| Restrict public buckets             | CKV_AWS_56   |
+| Server-side encryption              | CKV_AWS_19   |
+| Object versioning                   | CKV_AWS_21   |
+| KMS-backed encryption               | CKV_AWS_145  |
+| Server access logging               | CKV_AWS_18   |
+| Object lifecycle management         | CKV2_AWS_61  |
+| Incomplete multipart upload cleanup | CKV_AWS_300  |
+| Event notifications                 | CKV2_AWS_62  |
+| External credential management      | CKV_AWS_41   |
+
+These controls address confidentiality, integrity, accountability, recovery, and infrastructure governance.
+
+**Documented Checkov exceptions**
+
+Your Terraform configuration also contains explicitly documented security exceptions.
+
+| Exception                                      | Rationale                                                                           |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------- |
+| CKV_AWS_144: Cross-region replication          | Temporary laboratory infrastructure without regional disaster recovery requirements |
+| CKV_AWS_145: KMS encryption for logging bucket | SSE-S3 selected for compatibility with S3 server access log delivery                |
+
+The KMS exception applies to the logging bucket. The primary bucket remains configured for SSE-KMS.
+
+**A documented exception is not equivalent to satisfying a security requirement.** It records an intentional decision to accept a particular risk within the project's defined scope.
+
+That distinction is particularly valuable in our NIST assessment.
+
+#### **4.4.5 Speculative infrastructure planning**
+
+```
+      - name: Terraform plan
+        env:
+          AWS_ACCESS_KEY_ID: mock_access_key
+          AWS_SECRET_ACCESS_KEY: mock_secret_key
+          AWS_EC2_METADATA_DISABLED: "true"
+        run: |
+          terraform plan \
+            -input=false \
+            -refresh=false \
+            -var="ci_mode=true" \
+            -out=tfplan.binary
+
+      - name: Convert plan to JSON
+        run: terraform show -json tfplan.binary > tfplan.json
+```
+
+This is an important architectural decision.
+
+We want to evaluate proposed infrastructure changes without granting the security validation workflow permission to modify real AWS resources.
+
+The credentials shown here are deliberately nonfunctional placeholders, not actual AWS access credentials.
+
+| Configuration               | Purpose                                                        |
+| --------------------------- | -------------------------------------------------------------- |
+| Mock AWS credentials        | Allow provider initialization without real account credentials |
+| `AWS_EC2_METADATA_DISABLED` | Disable EC2 instance metadata credential discovery             |
+| `-refresh=false`            | Disable the normal refresh of existing managed resource state  |
+| `ci_mode=true`              | Activate the project's speculative planning configuration      |
+| `-out=tfplan.binary`        | Save the proposed infrastructure plan                          |
+| `terraform show -json`      | Convert the plan into structured JSON for policy evaluation    |
+
+The corresponding Terraform provider configuration is:
+
+```
+provider "aws" {
+  region = "us-east-1"
+
+  skip_credentials_validation = var.ci_mode
+  skip_requesting_account_id  = var.ci_mode
+  skip_metadata_api_check     = var.ci_mode
+  skip_region_validation      = var.ci_mode
+}
+```
+
+**CI security validation**
+
+Terraform plan
+
+Evaluate proposed changes
+
+No real AWS credentials
+
+**Infrastructure provisioning**
+
+Terraform apply
+
+Modify actual AWS resources
+
+Requires authorized credentials
+
+Only the left-hand execution path is implemented in security.yml.
+
+This establishes separation between infrastructure security assessment and infrastructure provisioning.
+
+The workflow contains no `terraform apply` command.
+
+#### **4.4.6 Policy as Code with Open Policy Agent**
+
+```
+      - name: Set up OPA
+        uses: open-policy-agent/setup-opa@b2b258e089860efaadaaf71bf6e3aecb4a3eeff1
+        with:
+          version: "1.23.0"
+
+      - name: Validate Rego policy
+        run: opa check policy.rego
+
+      - name: Run OPA policy check
+        run: |
+          opa eval \
+            --fail-defined \
+            --data policy.rego \
+            --input tfplan.json \
+            --format pretty \
+            'data.main.deny[_]'
+```
+
+Checkov evaluates established infrastructure security rules. OPA allows us to define and enforce our own requirements.
+
+Our project-specific requirement is that proposed S3 buckets must have a nonempty `Project` tag.
+
+The actual implementation in `policy.rego`, excluding explanatory comments, is:
+
+```
+package main
+
+import rego.v1
+
+deny contains msg if {
+    resource := input.resource_changes[_]
+
+    resource.type == "aws_s3_bucket"
+
+    resource.change.after != null
+
+    tags := object.get(
+        resource.change.after, "tags", {}
+    )
+
+    not valid_project_tag(tags)
+
+    msg := sprintf(
+        "S3 bucket %s must have a nonempty Project tag",
+        [resource.address]
+    )
+}
+
+valid_project_tag(tags) if {
+    project := object.get(tags, "Project", "")
+    is_string(project)
+    trim_space(project) != ""
+}
+```
+
+#### **4.4.7 Policy enforcement**
+
+The critical enforcement mechanism is:
+
+```
+opa eval \
+  --fail-defined \
+  --data policy.rego \
+  --input tfplan.json \
+  --format pretty \
+  'data.main.deny[_]'
+```
+
+| Argument              | Purpose                                                          |
+| --------------------- | ---------------------------------------------------------------- |
+| `--fail-defined`      | Returns a failing exit status when the queried result is defined |
+| `--data policy.rego`  | Loads the project's governance policy                            |
+| `--input tfplan.json` | Provides the proposed infrastructure changes                     |
+| `--format pretty`     | Produces human-readable results                                  |
+| `'data.main.deny[_]'` | Queries individual policy violations                             |
+
+When the policy produces a denial message, OPA returns a failing exit status. GitHub Actions consequently marks the job as failed.
+
+This converts infrastructure governance from a written recommendation into an automatically enforced security requirement.
+
+#### **Security considerations**
+
+The IaC and PaC job demonstrates two different types of preventive control.
+
+| Security mechanism                            | Example                                                    |
+| --------------------------------------------- | ---------------------------------------------------------- |
+| General infrastructure security requirements  | Checkov detects insecure S3 configuration                  |
+| Organization-specific governance requirements | OPA requires project identification                        |
+| Credential isolation                          | Speculative planning uses mock credentials                 |
+| Change control                                | Failed assessments prevent successful pre-merge validation |
+| Dependency integrity                          | Terraform uses a committed provider lock file              |
+
+#### **Limitations and residual risk**
+
+| Limitation                         | Implication                                                                            |
+| ---------------------------------- | -------------------------------------------------------------------------------------- |
+| Static infrastructure analysis     | Does not detect all live AWS misconfigurations                                         |
+| Speculative planning               | Does not establish whether deployment would succeed in AWS                             |
+| Limited Rego policy scope          | Only the specified S3 tagging requirement is enforced                                  |
+| Documented Checkov exceptions      | Certain security requirements remain intentionally unenforced                          |
+| No live configuration refresh      | Infrastructure drift is not assessed                                                   |
+| Separate production infrastructure | The current Lightsail service is not provisioned by these Terraform files              |
+| No explicit report artifact upload | Assessment output remains in workflow logs rather than dedicated retained report files |
+
+That second-to-last distinction matters especially. Our Terraform configuration demonstrates secure infrastructure development, and its security checks are actively integrated into CI. However, it is not the configuration managing our current Lightsail production service.
+
+#### **NIST SSDF alignment**
+
+| Practice | Application                                                         |
+| -------- | ------------------------------------------------------------------- |
+| PO.1     | Establish infrastructure security requirements                      |
+| PO.3     | Maintain supporting security toolchains                             |
+| PO.4     | Define and enforce security check criteria                          |
+| PW\.1    | Incorporate security requirements into infrastructure design        |
+| PW\.7    | Analyze human-readable infrastructure code                          |
+| RV.2     | Identify, prioritize and remediate infrastructure security findings |
+
+These mappings represent contributions toward SSDF practices, not certification of complete compliance.

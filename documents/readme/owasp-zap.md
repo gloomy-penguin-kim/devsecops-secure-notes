@@ -193,65 +193,23 @@ Saved reports:
 
 ### 4.1 GitHub Actions DAST Workflow
 
-The `.github/workflows/dast.yml` workflow was added with read-only repository-content permissions. It runs on pushes to `main`, pull requests targeting `main`, or manual invocation through `workflow_dispatch`. The following excerpt shows its triggers and job definition.
+DAST was originally ran separately but is now considered a vital step in the `security.yml` workflow.  The DAST job is dependent on the successfulful run of a job called container-check, which is responsible for building an image of the SecureNotes repository code to run a smoketest and Trivy.  As a result, these jobs have already ran as a requirement to container-check: pytest, semgrep, sca (SBOM), and ica-policy (Checkov and OPA).  DAST is the final scan ran before the 6 test security gate is finished. It will be called everytime the `security-gate` job is listed: for main branch protection and as defined at the top of `.github/workflows/security.yml`
 
-```yaml
-name: DAST - ZAP
+![Security.yml workflow](images/owasp-zap/github-workflow-security.yml.png)
 
-on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-  workflow_dispatch:
+#### Integrations with Branch Protection
 
-permissions:
-  contents: read
+The dast job depends on the successful completion of the container-security checks. The final security-gate job evaluates the results of all required security validation jobs, including DAST.
 
-jobs:
-  dast:
-```
+The protected main branch requires a successful security-gate check before a pull request can be merged. Therefore, a HIGH-risk ZAP finding prevents the DAST job from succeeding and causes the overall security gate to fail.
 
-The workflow was committed and pushed from a feature branch:
-
-```powershell
-git add .
-git commit -m "Add automated ZAP DAST scanning"
-git push -u origin owasp_zap
-```
-
-The workflow results were reviewed under the repository’s GitHub Actions tab:
-
-![Failed GitHub Actions DAST job](images/owasp-zap/github-failed-zap.png)
-
-Semgrep subsequently flagged plaintext HTTP links embedded in the generated ZAP HTML reports. These links referred to the disposable local test target, not application source-code vulnerabilities.
-
-![Semgrep error page](images/owasp-zap/github-semgrep-error-page.png)
-
-Detailed scanner output:
-
-![Semgrep error logs](images/owasp-zap/github-semgrep-error-log.png)
-
-To prevent Semgrep from treating generated report links as application source code, a `.semgrepignore` entry was added to exclude the ZAP HTML reports:
-
-```powershell
-Add-Content .semgrepignore '/dast/zap-*.html'
-```
-
-After the exclusion, the workflow checks were run again and completed successfully, as shown below.
-
-![Successful workflow checks on the feature branch](images/owasp-zap/github-push-to-feature.png)
-
-The changes were subsequently merged into `main`:
-
-![Successful merge into main](images/owasp-zap/github-main-merge-green.png)
-
+This implements a fail-closed policy for HIGH-risk DAST findings while allowing lower-severity observations to be recorded and evaluated separately.
 
 ### 4.2 Automated ZAP Execution
 
 DAST is integrated into the SecureNotes CI/CD pipeline through the `.github/workflows/dast.yml` GitHub Actions workflow.
 
-The workflow runs on pushes to `main`, pull requests targeting `main`, and manual execution through `workflow_dispatch`.
+![GitHub Workflow DAST Job](images/owasp-zap/gtihub-worfklow-dast.png)
 
 The automated process:
 
@@ -262,8 +220,13 @@ The automated process:
 - Initializes the database and checks the /health endpoint to verify application availability.
 
 - Executes an OWASP ZAP baseline scan against http://securenotes-dast:5000.
+  - Currently, the `I` flag allow ZAP to ignore warnings and does not report them as errors 
 
-- Generates an HTML security assessment report and uploads it as a GitHub Actions artifact.
+- Generates an HTML and JSON security assessment report.
+
+- Uses `zap-report.json` to filter out HIGH Severity messages to determine if this job completes successfully
+
+- Uploads the two reports as a GitHub Actions artifacts.  They are kept in GitHub for 14 days.
 
 The GitHub Actions workflow uses `zap-baseline.py` for passive analysis; it does not reproduce the locally executed `zap-api-scan.py` active API tests. The `dast` job is configured as a required check for merges into `main`. JWT-authenticated API scanning was performed separately in the local testing environment.
 
@@ -271,7 +234,7 @@ The GitHub Actions workflow uses `zap-baseline.py` for passive analysis; it does
 
 ZAP generates HTML and JSON reports describing identified alerts, affected endpoints, risk classifications, and recommended remediation measures.
 
-The GitHub workflow generates `zap-report.html` and uploads it as an artifact named `zap-report` using `actions/upload-artifact`.
+The GitHub workflow generates `zap-report.html` and `zap-report.json`.  It uploads these as artifacts using the GitHub supplied Action `actions/upload-artifact` when the workflow completes along with theh SBOM report and Trivy Vulnerability report.
 
 The artifact-upload step uses `if: always()` so GitHub attempts to save the report even when an earlier step fails. The configured retention period is 14 days, and a missing report generates an upload warning.
 
@@ -288,24 +251,28 @@ The generated ZAP HTML files are excluded from Semgrep through `.semgrepignore`.
 
 ### 4.4 Security Gates and Exit Codes
 
-OWASP ZAP provides exit codes that allow its scan results to influence CI/CD pipeline execution.
+The SecureNotes CI/CD pipeline uses OWASP ZAP to perform automated dynamic security testing against a running instance of the application. A severity-based security gate was designed to prevent pull requests containing HIGH-risk findings from being merged into the protected main branch.
+
+The ZAP baseline scan generates both HTML and JSON reports. The -I option prevents warning-level alerts from automatically failing the scan. Instead, a separate enforcement step evaluates the JSON report using jq.
+
+ZAP categorizes alert severity using the riskcode field:
 
 |Exit Code|Meaning|
 |--|--|
-|0|Successful scan
-|1|One or more findings classified as FAIL|
-|2|Warnings detected, with no FAIL findings|
-|3|Other scan or execution failure|
+|0|Informational|Pass
+|1|Low|Pass
+|2|Medium|Pass
+|3|High|Fail
 
-The SecureNotes workflow uses `-I`, so warnings alone do not produce a failing scan exit status.
+The enforcement step counts findings with a riskcode of 3 or greater. If at least one HIGH-risk finding exists, the step exits with status code 1, causing the dast job to fail. Missing, empty, or structurally invalid reports must also cause validation to fail.
 
-The repository’s active branch-protection ruleset includes `dast` as a required status check. A failing DAST job can therefore prevent a pull request from being merged into `main`.
+Informational, LOW, and MEDIUM findings remain available for review but do not automatically block a merge under the project's current risk policy.
 
-The workflow does not currently configure a custom vulnerability-severity threshold. Alerts classified as warnings are reported but do not, by themselves, block a merge.
+### 4.5 Limitations 
 
-Accordingly, the gate establishes that the scan completed under the configured policy; it does not prove that the application has no vulnerabilities.
+The automated GitHub Actions scan uses ZAP's baseline scanning capability, which primarily performs passive analysis. It does not replace the locally performed active API tests, authenticated testing, or BOLA regression tests.
 
-A future improvement would be to classify selected ZAP rules as blocking based on risk, exploitability, and project requirements. That would create a stronger security gate without requiring every informational alert to be resolved before merging.
+A passing security gate indicates that no HIGH-risk findings were reported by the configured baseline scan. It does not establish that the application contains no vulnerabilities.
 
 ## 5. Vulnerability Identification and Triage
 
@@ -341,11 +308,13 @@ No medium-severity findings were recorded in the saved initial report.
 
 ### 5.4 Informational Findings
 
-The report also recorded client-error responses and the identification of an authentication request. These observations were retained as scan evidence. A client-error status alone does not demonstrate a security flaw, particularly when deliberately invalid or unauthorized requests are being tested.
+The report also recorded client-error responses and the identification of an authentication request. These observations were retained as scan evidence. A client-error status alone does not demonstrate a security flaw, particularly when deliberately invalid or unauthorized requests are being tested.  Caching responses will eb considered in the future of SecureNotes.  
 
 ![ZAP report: informational alert 1](images/owasp-zap/regular-test-zap-html-inifo1.png)
 
 ![ZAP report: informational alert 2](images/owasp-zap/regular-test-zap-html-inifo2.png)
+
+![Zap report: informational alert 3](images/owasp-zap/zap-report-info.png)
 
 ### 5.5 False Positives and Accepted Risks
 
@@ -818,6 +787,18 @@ This section should map the tests and remediation evidence to the relevant NIST 
 
 ### PW.8: Test Executable Code to Identify Vulnerabilities
 ### RV.1: Identify and Confirm Vulnerabilities
+
+**Container Dependency Vulnerability Remediation**
+
+During the container image security assessment, Trivy identified six HIGH-severity findings associated with two OpenSSL vulnerabilities: CVE-2026-107494 and CVE-2026-124709. These findings affected three Debian packages: `openssl`, `libssl3t64`, and `openssl-provider-legacy`.
+
+The affected image contained OpenSSL version `3.5.9-1~deb13u1`. Debian released a security update, `3.5.10-1~deb13u1`, addressing both vulnerabilities.
+
+The remediation involved updating the container's operating-system dependencies, rebuilding the image, and repeating the Trivy vulnerability scan. The existing CI/CD security gate was retained to prevent images containing fixable HIGH or CRITICAL vulnerabilities from progressing through the release workflow.
+
+This was verified successful after being pushed to the GitHub repository and merged into the main branch as it is deployed to AWS Elastic Container Registry (ECR).  The changes 
+
+
 ### RV.2: Assess, Prioritize, and Remediate Vulnerabilities
 
 ## 12. Lessons Learned and Limitations

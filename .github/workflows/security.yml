@@ -40,6 +40,7 @@ jobs:
       - name: Run tests
         run: python -m pytest -v
 
+
   semgrep:
     runs-on: ubuntu-latest
 
@@ -57,6 +58,7 @@ jobs:
           --config .semgrep/custom-rules.yml
           --error .
 
+
   sca:
     if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-latest 
@@ -64,19 +66,38 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+
+      - name: Resolve Python dependencies
+        run: |
+          python -m venv /tmp/sca-venv
+          /tmp/sca-venv/bin/python -m pip install -r requirements.txt
+
+          mkdir -p sca-input
+
+          /tmp/sca-venv/bin/python -m pip freeze \
+            > sca-input/requirements.txt
+
       - name: Generate SBOM
         run: |
           docker run --rm \
             -v "${GITHUB_WORKSPACE}:/src" \
             aquasec/trivy:0.76.2 fs \
             --format cyclonedx \
-            --output /src/sbom.json /src
+            --output /src/sbom.json /src/sca-input
 
       - name: Upload SBOM artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
           path: sbom.json
+
+      - name: Validate SBOM contains components
+        run: |
+          jq -e '.components | length > 0' sbom.json
 
       - name: Scan for critical vulnerabilities
         run: |
@@ -85,7 +106,8 @@ jobs:
             aquasec/trivy:0.76.2 fs \
             --scanners vuln \
             --severity CRITICAL \
-            --exit-code 1 /src
+            --exit-code 1 /src/sca-input
+
 
   iac-policy:
     if: ${{ github.event_name != 'push' }}
@@ -177,6 +199,7 @@ jobs:
             --input tfplan.json \
             --format pretty \
             'data.main.deny[_]'
+
 
   container-check:
     if: ${{ github.event_name != 'push' }}
@@ -319,6 +342,7 @@ jobs:
             --exit-code 1 \
             "$IMAGE"
 
+            
   dast:
     needs: container-check
     runs-on: ubuntu-latest 
