@@ -212,8 +212,12 @@ jobs:
           echo "Image reference: $IMAGE_REF"
  
           echo "build-tag=${IMAGE##*:}" >> "$GITHUB_OUTPUT"
-  
 
+      - name: Remove GHCR credentials
+        if: always()
+        run: docker logout ghcr.io  
+
+        
   sign-attest:
     needs: build-scan-publish
     runs-on: ubuntu-latest
@@ -259,6 +263,10 @@ jobs:
           subject-digest: ${{ needs.build-scan-publish.outputs.digest }}
           push-to-registry: true
 
+      - name: Remove GHCR credentials
+        if: always()
+        run: docker logout ghcr.io
+
 
   verify:
  
@@ -299,7 +307,11 @@ jobs:
             --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/container.yml@${GITHUB_REF}" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 
+      - name: Remove GHCR credentials
+        if: always()
+        run: docker logout ghcr.io
   
+
   publish-ecr:
     needs: [build-scan-publish, sign-attest, verify]
     if: github.ref == 'refs/heads/main'
@@ -424,6 +436,11 @@ jobs:
             echo "ECR image (immutable): \`$ECR_IMAGE_REF\`" 
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Remove GHCR credentials
+        if: always()
+        run: docker logout ghcr.io
+
+        
   deploy-lightsail:
     needs: publish-ecr
     if: github.ref == 'refs/heads/main'
