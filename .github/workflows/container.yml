@@ -4,15 +4,7 @@ name: Build. Scan, Sign, Attest, Verify, Publish to ECR
 
 on:
   push:
-    branches: [main]
-
-  workflow_dispatch:
-    inputs:
-      rollback_drill:
-        description: "Simulate failed release verification"
-        required: false
-        type: boolean
-        default: false
+    branches: [main] 
 
 concurrency:
   group: securenotes-production
@@ -628,21 +620,7 @@ jobs:
           INTEGRATION_OTHER_PASSWORD: ${{ secrets.INTEGRATION_OTHER_PASSWORD }}
         run: |
           python -m pytest integration/ -v     
-
-              # Temporary fault injection for rollback verification.
-              
-      # Temporary fault injection for rollback verification.
-      - name: Simulate failed release verification
-        if: >-
-          ${{
-            github.event_name == 'workflow_dispatch' &&
-            github.ref == 'refs/heads/main' &&
-            inputs.rollback_drill == true
-          }}
-        run: |
-          echo "::error::Intentional failure for controlled rollback drill"
-          exit 1
-
+ 
 
   rollback-lightsail:
     needs: [deploy-lightsail, integration-tests]
