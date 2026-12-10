@@ -407,7 +407,7 @@ The source dependency scan does not use `--ignore-unfixed`, whereas the containe
 
 This means a critical source dependency vulnerability can block the pipeline even when a fix is not currently available.
 
-**An SBOM is an inventory, not a vulnerability assessment.** Generating an SBOM does not establish that the listed components are secure. That is why our workflow separately performs vulnerability analysis and enforces an exit-code policy.
+**An SBOM is an inventory, not a vulnerability assessment.** Generating an SBOM does not establish that the listed components are secure. That is why the workflow separately performs vulnerability analysis and enforces an exit-code policy.
 
 #### **4.3.5 Security considerations**
 
@@ -544,7 +544,7 @@ The relevant repository files are:
 
 Terraform validation establishes that the infrastructure configuration is structurally valid. It does not establish that the infrastructure is secure.
 
-That is the responsibility of our subsequent security checks.
+That is the responsibility of the subsequent security checks.
 
 #### **4.4.4 Infrastructure security scanning with Checkov**
 
@@ -739,7 +739,7 @@ The workflow contains no `terraform apply` command.
           if-no-files-found: warn
 ```
 
-Checkov evaluates established infrastructure security rules. OPA allows us to define and enforce our own requirements.
+Checkov evaluates established infrastructure security rules. OPA allows us to define and enforce specific requirements.
 
 Our project-specific requirement is that proposed S3 buckets must have a nonempty `Project` tag.
 
@@ -880,10 +880,8 @@ The job combines three security assessment mechanisms:
 | Trivy      | Container image vulnerability assessment            |
 
 #### **4.5.1 Execution architecture**
-
-<picture>
-<img src="../images/workflow-container-check-execution-arch.svg" alt="Security.yml workflow - container-check job" style="background-color: #ffffff; padding: 10px; border-radius: 6px;">
-</picture>
+ 
+<img src="../images/workflow-container-check-execution-arch.svg" alt="Security.yml workflow - container-check job" style="background-color: #ffffff; padding: 10px; border-radius: 6px;"> 
 
 #### **4.5.2 Job configuration**
 
@@ -942,7 +940,7 @@ It does not build the image, evaluate its runtime behavior, or identify every vu
 
 The application image is constructed using the repository's Dockerfile and assigned the commit-specific image tag.
 
-Our existing Dockerfile incorporates several security-oriented design decisions.
+The existing Dockerfile incorporates several security-oriented design decisions.
 
 | Control                             | Security benefit                                              |
 | ----------------------------------- | ------------------------------------------------------------- |
@@ -1149,7 +1147,7 @@ The second Trivy scan establishes the actual container vulnerability security ga
 | `--ignore-unfixed`         | Excludes vulnerabilities without identified fixes from enforcement |
 | `--exit-code 1`            | Fails the job when qualifying vulnerabilities are detected         |
 
-Our policy can therefore be expressed as:
+The policy can therefore be expressed as:
 
 $$
 \text{Block} = \text{HIGH or CRITICAL} \land \text{Fix available}
@@ -1201,3 +1199,582 @@ The independent production build is particularly important because it explains w
 | RV.2     | Prioritize and remediate container vulnerabilities            |
 
 
+**4.6 Dynamic Application Security Testing (**`dast`**)**.
+
+Since you already have an extensive `owasp-zap.md` document, we'll concentrate on the automated workflow implementation here and reference the existing documentation for the manual security experiments.
+
+I verified the current YAML on `main`. No additional changes are necessary for this section.
+
+### **4.6 Dynamic Application Security Testing (**`dast`**)**
+
+#### **Objective**
+
+Evaluate the running SecureNotes application for observable security weaknesses through automated HTTP-based security testing.
+
+Unlike Static Application Security Testing (SAST), which analyzes source code, Dynamic Application Security Testing (DAST) evaluates application behavior during execution.
+
+| Testing methodology | Assessment target                      |
+| ------------------- | -------------------------------------- |
+| SAST                | Application source code                |
+| SCA                 | Third-party software dependencies      |
+| Container scanning  | Installed container image components   |
+| DAST                | Running application and HTTP responses |
+
+#### **4.6.1 Execution architecture**
+
+Normal DAST execution sequence. Report upload is attempted even when a preceding step fails.
+
+<img src="../images/workflow-container-check-execution-arch.svg" alt="Security.yml workflow - Dast job" style="background-color: #ffffff; padding: 10px; border-radius: 6px;"> 
+
+#### **4.6.2 Job configuration**
+
+```yaml
+  dast:
+    needs: container-check
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'push' }}
+```
+
+| Configuration            | Purpose                                             |
+| ------------------------ | --------------------------------------------------- |
+| `needs: container-check` | Requires successful container security validation   |
+| `runs-on: ubuntu-latest` | Establishes the GitHub-hosted execution environment |
+| `if`                     | Excludes ordinary feature branch push events        |
+
+The DAST job executes only after the preceding application, dependency, infrastructure, and container security checks have completed successfully.
+
+This prevents unnecessary dynamic testing of application changes that have already failed earlier security requirements.
+
+#### **4.6.3 Disposable application deployment**
+
+```yaml
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Build SecureNotes
+        run: docker build -t securenotes:dast .
+
+      - name: Start SecureNotes
+        run: |
+          docker network create dast-network
+
+          docker run -d \
+            --name securenotes-dast \
+            --network dast-network \
+            -p 127.0.0.1:5000:5000 \
+            -e APP_ENV=development \
+            -e DATABASE_URL=sqlite:////tmp/securenotes-dast.db \
+            -e JWT_SECRET_KEY="$(openssl rand -hex 32)" \
+            securenotes:dast
+```
+
+A temporary SecureNotes instance is constructed specifically for dynamic security testing.
+
+The application runs within an isolated Docker network and uses a disposable SQLite database rather than the production Neon PostgreSQL database.
+
+| Configuration          | Security purpose                                             |
+| ---------------------- | ------------------------------------------------------------ |
+| `securenotes:dast`     | Identifies the temporary test image                          |
+| `dast-network`         | Provides a dedicated network for the application and scanner |
+| `APP_ENV=development`  | Selects the application's development configuration          |
+| SQLite database        | Prevents modifications to production data                    |
+| Random JWT secret      | Avoids exposing production authentication credentials        |
+| Localhost port binding | Restricts direct access through the published host port      |
+
+**DAST network architecture**
+
+<img src="../images/workflow-dast-network-arch.svg" alt="Security.yml workflow - Dast job" style="background-color: #ffffff; padding: 10px; border-radius: 6px;"> 
+
+Application and scanner communicate through Docker networking without requiring access to production infrastructure.
+
+Docker's user-defined bridge network provides container-name resolution, allowing ZAP to access the application using:
+
+```
+http://securenotes-dast:5000
+```
+
+This avoids dependence on dynamically assigned container IP addresses.
+
+#### **4.6.4 Database initialization and application readiness**
+
+```yaml
+      - name: Initialize database
+        run: |
+          docker exec securenotes-dast \
+            flask --app app:create_app init-db
+
+      - name: Wait for application
+        run: |
+          timeout 60 bash -c \
+            'until curl -fsS http://localhost:5000/health; do sleep 2; done'
+```
+
+Database initialization prepares the temporary database schema using the SecureNotes Flask CLI command.
+
+The application readiness check prevents ZAP from beginning its assessment before the application is available.
+
+| Command                      | Purpose                                                         |
+| ---------------------------- | --------------------------------------------------------------- |
+| `docker exec`                | Executes a command inside the running application container     |
+| `flask --app app:create_app` | Initializes the Flask application using its application factory |
+| `init-db`                    | Creates the required database schema                            |
+| `timeout 60`                 | Limits the readiness check to 60 seconds                        |
+| `curl -fsS`                  | Checks HTTP availability and reports errors                     |
+| `sleep 2`                    | Waits two seconds between attempts                              |
+
+If database initialization fails or the application does not become available within the configured timeout, the job fails.
+
+#### **4.6.5 OWASP ZAP baseline assessment**
+
+```yaml
+      - name: Prepare report directory
+        run: |
+          mkdir -p reports
+          chmod 777 reports
+
+      - name: Run ZAP baseline
+        run: |
+          docker run --rm \
+            --network dast-network \
+            -v "${PWD}/reports:/zap/wrk/:rw" \
+            zaproxy/zap-stable \
+            zap-baseline.py \
+            -t http://securenotes-dast:5000 \
+            -r zap-report.html \
+            -J zap-report.json \
+            -I
+```
+
+The ZAP baseline scan performs application discovery followed by passive security analysis of observed HTTP traffic.
+
+| Configuration            | Purpose                                                             |
+| ------------------------ | ------------------------------------------------------------------- |
+| `--network dast-network` | Connects ZAP to the application network                             |
+| `/zap/wrk/:rw`           | Provides writable storage for assessment reports                    |
+| `zaproxy/zap-stable`     | Specifies the ZAP scanner container                                 |
+| `zap-baseline.py`        | Executes the baseline security assessment                           |
+| `-t`                     | Identifies the application target                                   |
+| `-r`                     | Generates a human-readable HTML report                              |
+| `-J`                     | Generates a machine-readable JSON report                            |
+| `-I`                     | Prevents WARN findings alone from causing a failing ZAP exit status |
+
+The `-I` argument allows the workflow to proceed to its own severity-based policy when ZAP reports warning-level findings. Other ZAP execution failures can still fail the step.
+
+**Baseline scanning versus active scanning**
+
+| Capability                         | Baseline scan          | Active scan          |
+| ---------------------------------- | ---------------------- | -------------------- |
+| Application discovery              | Yes                    | Yes, when configured |
+| Passive HTTP analysis              | Yes                    | Can be included      |
+| Deliberate attack payloads         | No active attack phase | Yes                  |
+| Automated vulnerability discovery  | Limited                | More extensive       |
+| Potential application side effects | Generally lower        | Higher               |
+| Implemented in `security.yml`      | Yes                    | No                   |
+
+The automated workflow performs baseline scanning. Additional authenticated API testing, authorization testing, and manual security experiments are documented separately in `owasp-zap.md`.
+
+This distinction prevents overstating the automated workflow's security coverage.
+
+#### **4.6.6 Automated HIGH-severity security gate**
+
+```yaml
+      - name: Enforce ZAP HIGH severity gate
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          REPORT="reports/zap-report.json"
+
+          # A missing or empty report must fail.
+          test -s "$REPORT"
+
+          # Validate the expected ZAP report structure.
+          jq -e '
+            (.site | type == "array") and
+            (.site | length > 0)
+          ' "$REPORT" > /dev/null
+
+          # Count HIGH-risk findings.
+          HIGH_COUNT=$(jq -r '
+            [
+              .site[].alerts[]?
+              | select((.riskcode | tonumber) >= 3)
+            ] | length
+          ' "$REPORT")
+
+          echo "ZAP HIGH-risk alerts: $HIGH_COUNT"
+
+          if [ "$HIGH_COUNT" -gt 0 ]; then
+            jq -r '
+              .site[].alerts[]?
+              | select((.riskcode | tonumber) >= 3)
+              | "HIGH: \(.alert)"
+            ' "$REPORT"
+
+            echo "::error::ZAP detected HIGH-risk alerts"
+            exit 1
+          fi
+
+          echo "ZAP security gate passed"
+```
+
+The security gate evaluates the structured ZAP report and applies the project's vulnerability acceptance criteria.
+
+**Report validation**
+
+Before evaluating findings, the workflow establishes that:
+
+- The expected JSON report exists.
+- The report is not empty.
+- The report contains valid JSON.
+- The `site` property contains a nonempty array.
+
+This reduces the possibility of treating missing or obviously malformed assessment evidence as a successful security result.
+
+It is similar in principle to the SBOM validation control introduced in section 4.3.
+
+**Risk classification**
+
+| ZAP risk code | Classification | Custom gate decision |
+| ------------- | -------------- | -------------------- |
+| 0             | Informational  | Nonblocking          |
+| 1             | Low            | Nonblocking          |
+| 2             | Medium         | Nonblocking          |
+| 3             | High           | Blocking             |
+
+
+#### **4.6.7 Security assessment artifact retention**
+
+```yaml
+      - name: Upload ZAP reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: zap-report
+          path: |
+            reports/zap-report.html
+            reports/zap-report.json
+          if-no-files-found: error
+          retention-days: 14
+```
+
+| Artifact          | Purpose                                                    |
+| ----------------- | ---------------------------------------------------------- |
+| `zap-report.html` | Human-readable vulnerability assessment                    |
+| `zap-report.json` | Machine-readable security assessment and policy evaluation |
+
+The reports are retained for 14 days.
+
+The `if: always()` condition permits available assessment evidence to be uploaded even when the security gate detects blocking vulnerabilities.
+
+The `if-no-files-found: error` configuration causes the upload step to fail if no matching report files are available.
+
+#### **4.6.8 Vulnerability threshold decisions**
+
+The DAST security gate complements the vulnerability enforcement policies implemented elsewhere in the workflow.
+
+| Assessment           | Blocking criteria                                              |
+| -------------------- | -------------------------------------------------------------- |
+| Semgrep              | Detected blocking scan findings under `--error`                |
+| Trivy SCA            | CRITICAL vulnerabilities                                       |
+| Checkov              | Noncompliant infrastructure checks without accepted exceptions |
+| OPA                  | Project-specific policy violations                             |
+| Trivy container scan | Fixable HIGH and CRITICAL vulnerabilities                      |
+| ZAP custom gate      | HIGH-risk alerts                                               |
+
+Each assessment uses a policy appropriate to its security evaluation methodology.
+
+Severity classifications from different security tools are not necessarily directly equivalent.
+
+#### **4.6.9 Security considerations**
+
+| Security mechanism          | Implementation                                      |
+| --------------------------- | --------------------------------------------------- |
+| Production data isolation   | Disposable SQLite database                          |
+| Credential isolation        | Randomly generated JWT secret                       |
+| Network isolation           | Dedicated Docker network and localhost port binding |
+| Application readiness       | Bounded HTTP health check                           |
+| Dynamic security assessment | OWASP ZAP baseline scan                             |
+| Evidence validation         | JSON report existence and structure checks          |
+| Automated enforcement       | HIGH-risk alert threshold                           |
+| Assessment traceability     | Retained HTML and JSON reports                      |
+
+The temporary DAST environment allows automated application security testing without introducing risk to production application data or availability.
+
+#### **4.6.10 Limitations and residual risk**
+
+| Limitation                                | Implication                                                          |
+| ----------------------------------------- | -------------------------------------------------------------------- |
+| Baseline assessment                       | Limited to discovery and passive vulnerability analysis              |
+| No authenticated scanning                 | Protected API functionality is not comprehensively explored          |
+| OpenAPI specification not consumed        | Endpoint discovery does not benefit from the existing API definition |
+| SQLite test database                      | Does not reproduce PostgreSQL-specific behavior                      |
+| Development configuration                 | May differ from production security behavior                         |
+| Unpinned ZAP container                    | Scanner behavior may change between executions                       |
+| Permissive report directory               | `chmod 777` permits broad local filesystem access                    |
+| Nonblocking MEDIUM findings               | Potential security weaknesses may remain unresolved                  |
+| Limited report structure validation       | Does not establish complete scan or endpoint coverage                |
+| No explicit application container cleanup | Relies on disposal of the GitHub-hosted runner                       |
+
+The DAST environment also does not use the same read-only filesystem and dropped-capability restrictions as the preceding hardened container smoke test.
+
+The different test environments serve different objectives, but their results should not be treated as identical production security assessments.
+
+#### **4.6.11 Supporting security experiments**
+
+The automated baseline assessment is supplemented by additional testing documented in owasp-zap.md.
+
+These experiments include:
+
+- Authenticated API security testing.
+- Broken Object Level Authorization (BOLA) testing.
+- Cross-user resource access verification.
+- Missing, malformed, expired, and revoked JWT testing.
+- HTTP security header assessment.
+- Vulnerability remediation and subsequent verification.
+
+Several of these security behaviors are also validated through automated Pytest regression tests and production integration tests.
+
+Together, these mechanisms provide broader application security coverage than the automated ZAP baseline scan alone.
+
+#### **4.6.12 NIST SSDF alignment**
+
+| Practice | Application                                            |
+| -------- | ------------------------------------------------------ |
+| PO.3     | Maintain supporting application security testing tools |
+| PO.4     | Define and enforce application security criteria       |
+| PW\.8    | Test executable software to identify vulnerabilities   |
+| RV.1     | Identify and confirm potential vulnerabilities         |
+| RV.2     | Assess, prioritize, and remediate vulnerabilities      |
+
+These mappings demonstrate contributions toward SSDF practices rather than complete compliance.
+
+### **4.7 Aggregate Security Gate (**`security-gate`**)**
+
+#### **Objective**
+
+Consolidate the results of individual application and infrastructure security assessments into a single enforceable security decision.
+
+Rather than requiring independent interpretation of multiple workflow jobs, the aggregate security gate establishes a unified status that can be used by GitHub branch protection rules.
+
+#### **4.7.1 Job configuration**
+
+```yaml
+  security-gate:
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    needs:
+      - pytest
+      - semgrep
+      - sca
+      - iac-policy
+      - container-check
+      - dast
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Verify security checks
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" |
+            jq -e 'all(.[]; .result == "success")'
+```
+
+#### **4.7.2 Execution architecture**
+
+<img src="../images/workflow-security-gate-execution.svg" alt="GitHub Security Workflow - security-gate execution"  style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:550px">
+
+Aggregation of job results, rather than the chronological execution order of the individual jobs.
+
+
+#### **4.7.3 Configuration analysis**
+
+| Configuration                         | Purpose                                                             |
+| ------------------------------------- | ------------------------------------------------------------------- |
+| `always()`                            | Allows the aggregate job to evaluate unsuccessful prerequisite jobs |
+| `github.event_name == 'pull_request'` | Restricts the aggregate decision to pull request events             |
+| `needs`                               | Establishes dependencies on all six security assessment jobs        |
+| `toJSON(needs)`                       | Serializes dependency results into structured JSON                  |
+| `RESULTS`                             | Provides job results to the shell environment                       |
+| `jq -e`                               | Converts the Boolean evaluation into a command exit status          |
+| `all(.[]; .result == "success")`      | Requires every listed job to have completed successfully            |
+
+#### **4.7.4 Security decision mechanism**
+
+GitHub Actions provides the `needs` context containing information about the jobs on which the current job depends.
+
+A simplified example of this information is:
+
+```json
+{
+  "pytest": {
+    "result": "success"
+  },
+  "semgrep": {
+    "result": "success"
+  },
+  "sca": {
+    "result": "success"
+  },
+  "iac-policy": {
+    "result": "success"
+  },
+  "container-check": {
+    "result": "success"
+  },
+  "dast": {
+    "result": "success"
+  }
+}
+```
+
+The aggregate security decision is performed using:
+
+```shell
+echo "$RESULTS" |
+  jq -e 'all(.[]; .result == "success")'
+```
+
+The `all()` function evaluates the specified condition against every job result.
+
+| Prerequisite result | Satisfies gate requirement |
+| ------------------- | -------------------------- |
+| `success`           | Yes                        |
+| `failure`           | No                         |
+| `cancelled`         | No                         |
+| `skipped`           | No                         |
+
+The gate therefore follows a **fail-closed security model**. Missing successful execution of an expected prerequisite does not satisfy the security requirement.
+
+#### **4.7.5 Branch protection integration**
+
+The aggregate security gate provides a status check that can be required through GitHub branch protection.
+
+This establishes a separation between security assessment and enforcement:
+
+| Component                | Responsibility                                        |
+| ------------------------ | ----------------------------------------------------- |
+| Individual security jobs | Perform technical security assessments                |
+| Aggregate security gate  | Consolidate assessment results                        |
+| Branch protection        | Prevent merging when required checks are unsuccessful |
+
+A failed workflow alone does not necessarily prevent merging. Branch protection provides the repository-level enforcement mechanism. 
+
+<img src="../images/branch-protection-sec-gate.png" alt="GitHub Branch Protection"  style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:550px">
+
+#### **4.7.6 Security considerations**
+
+The aggregate gate provides several architectural advantages:
+
+- Centralized security decision-making.
+- Explicit dependency requirements.
+- Automated enforcement of security criteria.
+- Reduced risk of overlooking failed or skipped assessments.
+- Integration with repository change management.
+- A consistent status check for branch protection.
+
+#### **4.7.7 Limitations and residual risk**
+
+| Limitation                            | Implication                                                                                        |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Job status evaluation only            | Cannot independently establish the quality or completeness of security assessments                 |
+| Dependence on individual job policies | Nonblocking vulnerabilities may remain present                                                     |
+| Branch protection configuration       | Enforcement depends on correct repository settings                                                 |
+| Administrative bypass permissions     | Authorized identities may be capable of bypassing restrictions                                     |
+| Pull request execution only           | Manual runs do not currently execute the aggregate security gate                                   |
+| Fixed dependency list                 | Newly introduced security jobs must be explicitly incorporated if they are intended to be required |
+
+The planned scheduled security workflow enhancement will address the pull-request-only limitation by extending the aggregate gate to other comprehensive execution scenarios.
+
+#### **4.7.8 NIST SSDF alignment**
+
+| Practice | Application                                              |
+| -------- | -------------------------------------------------------- |
+| PO.3     | Maintain integrated security toolchains                  |
+| PO.4     | Define and enforce criteria for software security checks |
+| PS.1     | Protect software through controlled repository changes   |
+| PW\.7    | Enforce successful code analysis requirements            |
+| PW\.8    | Enforce successful executable software testing           |
+| RV.2     | Enforce established vulnerability acceptance criteria    |
+
+## **5. Security Evidence and Artifact Retention**
+
+The security validation workflow generates and retains machine-readable and human-readable security assessment artifacts to support vulnerability investigation, remediation verification, and historical analysis.
+
+| Job               | Artifact file         | Format         | Retention |
+| ----------------- | --------------------- | -------------- | --------- |
+| `sca`             | `sbom.json`           | CycloneDX JSON | 90 days   |
+| `iac-policy`      | `checkov-report.json` | JSON           | 30 days   |
+| `iac-policy`      | `opa-report.txt`      | Text           | 30 days   |
+| `iac-policy`      | `opa-violations.json` | JSON           | 30 days   |
+| `container-check` | `trivy-report.json`   | JSON           | 30 days   |
+| `dast`            | `zap-report.html`     | HTML           | 14 days   |
+| `dast`            | `zap-report.json`     | JSON           | 14 days   |
+
+### **Security artifact retention periods**
+
+|Artifact Report|Retention period|
+|--|--|
+|Dependency SBOM|**90 days**|
+|Checkov assessment|**30 days**|
+|OPA assessment|**30 days**|
+|Trivy image assessment|**30 days**|
+|OWASP ZAP assessment|**14 days**|
+
+### **5.1 Evidence preservation decisions**
+
+Security assessment reports are generated before blocking vulnerability gates where practical.
+
+Artifact upload steps use `if: always()` where preserving available evidence following a failed assessment is desirable.
+
+Raw Terraform plans are deliberately excluded from artifact retention because they may contain sensitive infrastructure configuration information.
+
+Artifact retention is finite. Evidence required for long-term project documentation must be preserved separately before its expiration.
+
+### **5.2 Evidence limitations**
+
+Pytest, Semgrep, Terraform validation, Hadolint, and aggregate security gate results are currently available primarily through GitHub Actions execution logs.
+
+Dedicated machine-readable reports could be introduced for additional tools in future iterations.
+
+## **6. Consolidated Security Assessment**
+
+### **6.1 Implemented security controls**
+
+| Security domain                      | Technology                           | Control type                           |
+| ------------------------------------ | ------------------------------------ | -------------------------------------- |
+| Functional and authorization testing | Pytest                               | Preventive release gate                |
+| Source code security                 | Semgrep                              | Detective analysis and preventive gate |
+| Dependency visibility                | CycloneDX                            | Inventory and evidence                 |
+| Dependency vulnerability assessment  | Trivy                                | Detective analysis and preventive gate |
+| Infrastructure security              | Checkov                              | Detective analysis and preventive gate |
+| Infrastructure governance            | OPA                                  | Preventive policy enforcement          |
+| Container construction               | Hadolint                             | Preventive release gate                |
+| Container runtime validation         | Docker                               | Security verification                  |
+| Container vulnerability assessment   | Trivy                                | Detective analysis and preventive gate |
+| Dynamic application security         | OWASP ZAP                            | Detective analysis and preventive gate |
+| Repository change control            | Aggregate gate and branch protection | Preventive enforcement                 |
+
+### **6.2 Architectural security principles**
+
+The security validation workflow incorporates the following architectural principles:
+
+- **Shift-left security:** Security assessments are introduced early in the development lifecycle.
+- **Defense in depth:** Independent security tools evaluate different aspects of the application.
+- **Least privilege:** Security validation does not require production AWS credentials or registry write permissions.
+- **Environment isolation:** Disposable containers and databases are used for application testing.
+- **Policy as Code:** Security requirements are expressed as executable policies.
+- **Evidence-based assessment:** Structured reports support investigation and verification.
+- **Automated enforcement:** Security failures prevent successful completion of the aggregate gate.
+- **Risk-based security:** Vulnerability thresholds and documented exceptions reflect the project's operational requirements.
+
+### **6.3 Conclusion**
+
+The SecureNotes security validation workflow integrates multiple security assessment methodologies into a unified continuous integration process.
+
+The workflow evaluates application functionality, source code, third-party dependencies, infrastructure configuration, container security, and observable application behavior before changes are accepted into the production branch.
+
+Although successful execution does not establish the absence of vulnerabilities, it provides repeatable evidence that the application's defined security requirements have been evaluated.
+
+The documented limitations and residual risks establish a foundation for subsequent security improvements and continuous refinement of the DevSecOps process.
+ 
