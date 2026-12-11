@@ -1354,7 +1354,7 @@ GitHub CLI versions 2.51.0 through 2.101.0 could incorrectly accept workflow ide
 
 This directly relates to the use of `--signer-workflow`.
 
-We should add the following to the remediation backlog:
+Remediation backlog:
 
 | Proposed improvement                                                  | Effort    |
 | --------------------------------------------------------------------- | --------- |
@@ -1364,7 +1364,7 @@ We should add the following to the remediation backlog:
 | Pin the Cosign executable version                                     | Easy      |
 | Retain JSON verification evidence                                     | Easy      |
 
-For example, we could strengthen the existing provenance verification command:
+For example, the exsiting provernance verification command could be strengthened:
 
 ```yaml
       - name: Verify build provenance
