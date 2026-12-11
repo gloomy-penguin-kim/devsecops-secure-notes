@@ -1324,7 +1324,7 @@ The application readiness check prevents ZAP from beginning its assessment befor
 
 If database initialization fails or the application does not become available within the configured timeout, the job fails.
 
-#### **4.6.5 OWASP ZAP baseline assessment**
+#### **4.6.5 OWASP ZAP API Passive assessment**
 
 ```yaml
       - name: Prepare report directory
@@ -1332,20 +1332,23 @@ If database initialization fails or the application does not become available wi
           mkdir -p reports
           chmod 777 reports
 
-      - name: Run ZAP baseline
+      - name: Run ZAP API passive scan
         run: |
           docker run --rm \
             --network dast-network \
             -v "${PWD}/reports:/zap/wrk/:rw" \
+            -v "${PWD}/dast/openapi.yaml:/zap/wrk/openapi.yaml:ro" \
             zaproxy/zap-stable \
-            zap-baseline.py \
-            -t http://securenotes-dast:5000 \
+            zap-api-scan.py \
+            -t /zap/wrk/openapi.yaml \
+            -f openapi \
+            -S \
             -r zap-report.html \
             -J zap-report.json \
             -I
 ```
 
-The ZAP baseline scan performs application discovery followed by passive security analysis of observed HTTP traffic.
+The ZAP passive scan performs application discovery followed by passive security analysis of observed HTTP traffic.
 
 | Configuration            | Purpose                                                             |
 | ------------------------ | ------------------------------------------------------------------- |
@@ -1354,6 +1357,7 @@ The ZAP baseline scan performs application discovery followed by passive securit
 | `zaproxy/zap-stable`     | Specifies the ZAP scanner container                                 |
 | `zap-baseline.py`        | Executes the baseline security assessment                           |
 | `-t`                     | Identifies the application target                                   |
+| `-S`                     | Skips active attack scanning target                                   |
 | `-r`                     | Generates a human-readable HTML report                              |
 | `-J`                     | Generates a machine-readable JSON report                            |
 | `-I`                     | Prevents WARN findings alone from causing a failing ZAP exit status |

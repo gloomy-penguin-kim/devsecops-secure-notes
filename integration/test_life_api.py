@@ -14,6 +14,7 @@ def test_security_headers(api):
 
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
+    assert "no-store" in response.headers["Cache-Control"]
 
 
 def test_missing_token(api):

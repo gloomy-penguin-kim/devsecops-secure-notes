@@ -14,3 +14,7 @@ coverage.xml
 
 integration-results.xml
 recovery-results.xml
+
+.venv-openapi/
+
+reports/

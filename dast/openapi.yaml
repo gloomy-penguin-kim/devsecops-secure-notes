@@ -8,82 +8,119 @@ info:
 
 servers:
   - url: http://securenotes-dast:5000
+    description: Isolated DAST testing environment
+
+tags:
+  - name: Health
+    description: Application availability
+  - name: Authentication
+    description: User registration and JWT lifecycle
+  - name: Notes
+    description: Authenticated note management
 
 paths:
   /health:
     get:
+      tags:
+        - Health
+      operationId: healthCheck
       summary: Application health check
       responses:
         "200":
           description: Application is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    example: healthy
 
   /register:
     post:
+      tags:
+        - Authentication
+      operationId: registerUser
       summary: Register a user
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [username, password]
-              properties:
-                username:
-                  type: string
-                  minLength: 3
-                  maxLength: 80
-                  example: zap_test_user
-                password:
-                  type: string
-                  minLength: 12
-                  example: TestPassword123!
+              $ref: "#/components/schemas/RegistrationRequest"
       responses:
         "201":
           description: User registered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    type: integer
+                    example: 1
         "400":
-          description: Invalid input
+          $ref: "#/components/responses/InvalidInput"
         "409":
           description: Username unavailable
         "429":
-          description: Rate limit exceeded
+          $ref: "#/components/responses/RateLimitExceeded"
 
   /login:
     post:
+      tags:
+        - Authentication
+      operationId: loginUser
       summary: Authenticate user and obtain JWT
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [username, password]
-              properties:
-                username:
-                  type: string
-                  example: zap_test_user
-                password:
-                  type: string
-                  example: TestPassword123!
+              $ref: "#/components/schemas/LoginRequest"
       responses:
         "200":
           description: JWT access token returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
         "401":
-          description: Invalid credentials
+          description: Invalid username or password
         "429":
-          description: Rate limit exceeded
+          $ref: "#/components/responses/RateLimitExceeded"
 
   /notes:
     get:
+      tags:
+        - Notes
+      operationId: getNotes
       summary: Retrieve authenticated user's notes
       security:
         - bearerAuth: []
       responses:
         "200":
-          description: List of notes
+          description: List of notes owned by the authenticated user
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Note"
         "401":
-          description: Authentication required
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidToken"
 
     post:
+      tags:
+        - Notes
+      operationId: createNote
       summary: Create a note
       security:
         - bearerAuth: []
@@ -92,30 +129,29 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [content]
-              properties:
-                content:
-                  type: string
-                  example: Disposable DAST test note
+              $ref: "#/components/schemas/NoteRequest"
       responses:
         "201":
           description: Note created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
         "400":
-          description: Invalid input
+          $ref: "#/components/responses/InvalidInput"
         "401":
-          description: Authentication required
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidToken"
 
   /notes/{note_id}:
     parameters:
-      - name: note_id
-        in: path
-        required: true
-        schema:
-          type: integer
-        example: 1
+      - $ref: "#/components/parameters/NoteId"
 
     put:
+      tags:
+        - Notes
+      operationId: updateNote
       summary: Update a note owned by the authenticated user
       security:
         - bearerAuth: []
@@ -124,21 +160,27 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [content]
-              properties:
-                content:
-                  type: string
-                  example: Updated DAST test note
+              $ref: "#/components/schemas/NoteRequest"
       responses:
         "200":
           description: Note updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
         "401":
-          description: Authentication required
+          $ref: "#/components/responses/Unauthorized"
         "404":
-          description: Note not found or not owned by user
+          $ref: "#/components/responses/NoteNotFound"
+        "422":
+          $ref: "#/components/responses/InvalidToken"
 
     delete:
+      tags:
+        - Notes
+      operationId: deleteNote
       summary: Delete a note owned by the authenticated user
       security:
         - bearerAuth: []
@@ -146,9 +188,36 @@ paths:
         "204":
           description: Note deleted
         "401":
-          description: Authentication required
+          $ref: "#/components/responses/Unauthorized"
         "404":
-          description: Note not found or not owned by user
+          $ref: "#/components/responses/NoteNotFound"
+        "422":
+          $ref: "#/components/responses/InvalidToken"
+
+  /logout:
+    delete:
+      tags:
+        - Authentication
+      operationId: logoutUser
+      summary: Revoke the current JWT access token
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Token successfully revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message:
+                    type: string
+                    example: Logged out
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidToken"
 
 components:
   securitySchemes:
@@ -156,3 +225,147 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+      description: JWT access token obtained through POST /login.
+
+  parameters:
+    NoteId:
+      name: note_id
+      in: path
+      required: true
+      description: Unique identifier of the requested note
+      schema:
+        type: integer
+        minimum: 1
+      example: 1
+
+  schemas:
+    RegistrationRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 80
+          description: Username length is validated after trimming whitespace.
+          example: zap_test_user
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 128
+          example: TestPassword123!
+
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          example: zap_test_user
+        password:
+          type: string
+          format: password
+          example: TestPassword123!
+
+    TokenResponse:
+      type: object
+      required: [access_token]
+      properties:
+        access_token:
+          type: string
+          description: Signed JWT access token
+
+    NoteRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 5000
+          description: Note content must satisfy length requirements after trimming whitespace.
+          example: Disposable DAST test note
+
+    Note:
+      type: object
+      required: [id, content, created_at]
+      properties:
+        id:
+          type: integer
+          example: 1
+        content:
+          type: string
+          example: Disposable DAST test note
+        created_at:
+          type: string
+          description: ISO 8601 note creation timestamp
+          example: "2026-12-11T12:00:00+00:00"
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Error identifier or description
+        message:
+          type: string
+          description: Additional error information, when available
+
+  responses:
+    Unauthorized:
+      description: Missing, expired or revoked authentication token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            missingToken:
+              value:
+                error: authentication_required
+                message: A valid authentication token is required.
+            expiredToken:
+              value:
+                error: token_expired
+                message: The access token has expired.
+            revokedToken:
+              value:
+                error: token_revoked
+                message: The authentication token has been revoked.
+
+    InvalidToken:
+      description: Invalid authentication token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: invalid_token
+            message: The authentication token is invalid.
+
+    InvalidInput:
+      description: Invalid JSON or input validation failure
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: Invalid JSON
+
+    NoteNotFound:
+      description: Note not found or not owned by authenticated user
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+    RateLimitExceeded:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: rate_limit_exceeded
+            message: Too many requests. Please try again later.
