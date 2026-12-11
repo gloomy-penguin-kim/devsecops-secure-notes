@@ -11,3 +11,6 @@ k8s/hardening/
 .coverage.*
 htmlcov/
 coverage.xml
+
+integration-results.xml
+recovery-results.xml

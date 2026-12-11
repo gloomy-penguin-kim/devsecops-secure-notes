@@ -109,3 +109,35 @@ def owner(get_authenticated_user):
 @pytest.fixture
 def other(get_authenticated_user):
     return get_authenticated_user("other")
+
+
+@pytest.fixture
+def owned_note(api, owner):
+    response = api(
+        "POST",
+        "/notes",
+        headers=owner,
+        json={"content": "AWS integration test"}
+    )
+
+    assert response.status_code == 201
+
+    note_id = response.json()["id"]
+
+    yield note_id
+
+    response = api(
+        "DELETE",
+        f"/notes/{note_id}",
+        headers=owner
+    )
+
+    assert response.status_code in (204,404)
+
+    response = api("GET", "/notes", headers=owner)
+
+    assert response.status_code == 200
+    assert all(
+        note["id"] != note_id
+        for note in response.json()
+    )
