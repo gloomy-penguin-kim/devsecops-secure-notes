@@ -21,6 +21,7 @@ def test_security_headers_on_health(client):
     assert response.status_code == 200
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
+    assert "no-store" in response.headers["Cache-Control"]
 
 
 @pytest.mark.parametrize(

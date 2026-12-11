@@ -996,6 +996,23 @@ The subsequent `verify` job independently evaluates the generated cryptographic 
 The final limitation is particularly important. Signature verification is enforced by the deployment pipeline, rather than by a native admission policy within Lightsail.
 
 Consequently, an authorized deployment outside the pipeline could potentially bypass this verification mechanism.
+ 
+#### External Signing Infrastructure Incident
+
+On December 11, 2026, the Sigstore Rekor transparency log experienced intermittent service failures resulting in HTTP 500 responses during artifact signing.
+
+The SecureNotes deployment workflow correctly failed closed, preventing cryptographic verification, AWS publication, and production deployment from proceeding.
+
+This incident demonstrates both the operational dependency on external signing infrastructure and the effectiveness of the pipeline's security enforcement mechanisms.
+
+Reference: https://status.sigstore.dev/
+
+<img src="../images/error-sign-image-by-digest.png" alt="Container.yml workflow - sign-attest - Rekor service down" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
+
+The [SigStore Status](https://status.sigstore.dev/) page for Rekor provides information: 
+
+<img src="../images/error-sign-image-by-digtest-rekor-error-message.png" alt="Container.yml workflow - sign-attest - Rekor service down" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px">
+
 
 ### **5.2.12 NIST SSDF alignment**
 
@@ -2330,4 +2347,5 @@ Successful production integration testing demonstrating application availability
 **Local testing:**
 
 ![Local Integration Testing](../images/5.6.16-successful-tests.png)
+ 
  

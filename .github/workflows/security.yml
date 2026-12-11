@@ -415,14 +415,17 @@ jobs:
           mkdir -p reports
           chmod 777 reports
 
-      - name: Run ZAP baseline
+      - name: Run ZAP API passive scan
         run: |
           docker run --rm \
             --network dast-network \
             -v "${PWD}/reports:/zap/wrk/:rw" \
+            -v "${PWD}/dast/openapi.yaml:/zap/wrk/openapi.yaml:ro" \
             zaproxy/zap-stable \
-            zap-baseline.py \
-            -t http://securenotes-dast:5000 \
+            zap-api-scan.py \
+            -t /zap/wrk/openapi.yaml \
+            -f openapi \
+            -S \
             -r zap-report.html \
             -J zap-report.json \
             -I
@@ -476,6 +479,12 @@ jobs:
             reports/zap-report.json
           if-no-files-found: error
           retention-days: 14
+          
+      - name: Clean up DAST environment
+        if: always()
+        run: |
+          docker rm -f securenotes-dast 2>/dev/null || true
+          docker network rm dast-network 2>/dev/null || true          
 
 
   security-gate:
