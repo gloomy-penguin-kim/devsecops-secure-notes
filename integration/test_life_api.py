@@ -1,63 +1,3 @@
-import os
-import secrets
-from uuid import uuid4
-
-import pytest
-import requests  
-
-
-############################################################
-# Configuration and test fixtures
-############################################################
-
-
-@pytest.fixture(scope="module")
-def base_url():
-    url = os.getenv("SECURENOTES_BASE_URL")
-
-    if not url:
-        pytest.skip("SECURENOTES_BASE_URL not configured")
-
-    return url.rstrip("/")
-
-
-@pytest.fixture
-def api(base_url):
-    def send(method, path, **kwargs):
-        return requests.request(
-            method,
-            f"{base_url}{path}",
-            timeout=30,
-            **kwargs
-        )
-
-    return send
-
-
-@pytest.fixture
-def make_user(api):
-    def create():
-        credentials = {
-            "username": f"integration_{uuid4().hex}",
-            "password": secrets.token_urlsafe(24)
-        }
-
-        response = api(
-            "POST", "/register", json=credentials
-        )
-        assert response.status_code == 201
-
-        response = api(
-            "POST", "/login", json=credentials
-        )
-        assert response.status_code == 200
-
-        token = response.json()["access_token"]
-
-        return {"Authorization": f"Bearer {token}"}
-
-    return create
-
 ############################################################
 # Health and authentication tests
 ############################################################
@@ -92,17 +32,15 @@ def test_invalid_token(api):
     assert response.status_code == 422
     assert response.json()["error"] == "invalid_token"
 
-    
-def test_logout_revokes_token(api, make_user):
-    headers = make_user()
 
-    response = api("GET", "/notes", headers=headers)
+def test_logout_revokes_token(api, owner):
+    response = api("GET", "/notes", headers=owner)
     assert response.status_code == 200
 
-    response = api("DELETE", "/logout", headers=headers)
+    response = api("DELETE", "/logout", headers=owner)
     assert response.status_code == 200
 
-    response = api("GET", "/notes", headers=headers)
+    response = api("GET", "/notes", headers=owner)
     assert response.status_code == 401
     assert response.json()["error"] == "token_revoked"
     
@@ -111,10 +49,7 @@ def test_logout_revokes_token(api, make_user):
 # Full CRUD and BOLA Intgegration
 ############################################################
 
-def test_note_lifecycle_and_ownership(api, make_user):
-    owner = make_user()
-    other = make_user()
-
+def test_note_lifecycle_and_ownership(api, owner, other):  
     response = api(
         "POST", "/notes",
         headers=owner,
@@ -196,7 +131,4 @@ def test_note_lifecycle_and_ownership(api, make_user):
         for note in response.json()
     )    
 
-# A few important considerations
-# - These tests create three disposable user accounts per run. Notes are cleaned up, but the accounts remain because SecureNotes doesn't currently expose a user deletion endpoint.
-# - Your deployed code limits registration to 20 requests per hour and login to five per minute. Repeated test runs may produce HTTP 429 responses.
-# - No production credentials, JWT secrets, or database connection strings are needed to run these tests. 
+ 
