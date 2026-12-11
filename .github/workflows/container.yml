@@ -628,16 +628,26 @@ jobs:
           python-version: '3.13'
 
       - name: Install integration test dependencies
-        run: python -m pip install pytest requests
+        run: python -m pip install -r requirements-integration.txt
 
       - name: Run production integration tests
         env:
           SECURENOTES_BASE_URL: https://securenotes-api.xb8nptj5vmv90.us-east-1.cs.amazonlightsail.com
           INTEGRATION_OWNER_PASSWORD: ${{ secrets.INTEGRATION_OWNER_PASSWORD }}
           INTEGRATION_OTHER_PASSWORD: ${{ secrets.INTEGRATION_OTHER_PASSWORD }}
-        run: |
-          python -m pytest integration/ -v     
- 
+        run: | 
+          python -m pytest integration/ -v \
+            --junitxml=integration-results.xml 
+
+      - name: Upload integration test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: production-integration-results
+          path: integration-results.xml
+          retention-days: 30
+          if-no-files-found: warn
+
 
   rollback-lightsail:
     needs: [deploy-lightsail, integration-tests]
@@ -860,7 +870,7 @@ jobs:
           python-version: '3.13'
 
       - name: Install integration test dependencies
-        run: python -m pip install pytest requests
+        run: python -m pip install -r requirements-integration.txt
 
       - name: Allow authentication rate limits to reset
         run: sleep 60
@@ -871,7 +881,17 @@ jobs:
           INTEGRATION_OWNER_PASSWORD: ${{ secrets.INTEGRATION_OWNER_PASSWORD }}
           INTEGRATION_OTHER_PASSWORD: ${{ secrets.INTEGRATION_OTHER_PASSWORD }}
         run: |
-          python -m pytest integration/ -v
+          python -m pytest integration/ -v \
+            --junitxml=recovery-results.xml
+
+      - name: Upload recovery test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rollback-verification-results
+          path: recovery-results.xml
+          retention-days: 30
+          if-no-files-found: warn
 
       - name: Publish recovery verification summary
         if: always()

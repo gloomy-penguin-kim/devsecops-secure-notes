@@ -1,10 +1,17 @@
-name: Authenticated Terraform Planning
+name: Authenticated Terraform Planning 
 
 on:
   workflow_dispatch:
 
+  schedule:
+    - cron: '25 14 * * 1'
+
 permissions:
-  contents: read
+  contents: read 
+
+concurrency:
+  group: terraform-authenticated-planning
+  cancel-in-progress: false  
 
 jobs:
   terraform-plan:
