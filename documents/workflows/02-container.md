@@ -252,6 +252,7 @@ Shared AWS deployment role|Consider separate roles for ECR publication and Light
 The first three are promising candidates for the hardening pass. The `build-scan-publish` job constructs and publishes images, whereas the actual signing and attestation operations occur in `sign-attest`.
 
 We should verify those requirements before removing permissions.
+
 ### 4.6 NIST SSDF alignment
 |Practice|Application|
 |--|--|
@@ -274,19 +275,19 @@ We should verify those requirements before removing permissions.
 |5.7|`rollback-lightsail`|Automated recovery
 |5.8|`rollback-verification`|Validate recovered application
  
-## **5.1 Build, Scan and Publish (**`build-scan-publish`**)**
+### **5.1 Build, Scan and Publish (**`build-scan-publish`**)**
 
-#### **Objective**
+**Objective**
 
 Construct the production candidate container image, evaluate its security posture, publish the successfully assessed image to GitHub Container Registry (GHCR), and establish an immutable artifact reference for subsequent signing, verification, and deployment.
 
 This job represents the transition from source code to a distributable software artifact.
 
-### **5.1.1 Execution architecture**
+#### **5.1.1 Execution architecture**
 
 Normal successful execution path. Credential cleanup is attempted even when an earlier step fails.
 
-### **5.1.2 Job configuration**
+#### **5.1.2 Job configuration**
 
 ```yaml
   build-scan-publish:
@@ -318,7 +319,7 @@ Normal successful execution path. Credential cleanup is attempted even when an e
 
 The image reference is particularly important because it establishes traceability throughout the remainder of the deployment pipeline.
 
-### **5.1.3 Unique build identifiers**
+#### **5.1.3 Unique build identifiers**
 
 The container image tags are constructed from three GitHub Actions context values:
 
@@ -334,7 +335,7 @@ IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}-${{ github.run_id }}-$
 | `github.run_attempt` | Execution attempt within that workflow run |
  
 
-#### **Architectural rationale**
+**Architectural rationale**
 
 Originally, container image tags were based exclusively on the Git commit SHA.
 
@@ -358,7 +359,7 @@ repository:commit-sha-run-id-run-attempt
 
 This allows independently constructed artifacts to receive distinct identifiers even when their source commit is identical.
 
-#### **Supporting evidence**
+##### **Supporting evidence**
 
 | Event                            | Evidence                                                                                                                                 |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -376,7 +377,7 @@ A successful run after update to `container.yml`:
 ![Container.yml success step to Publish to ECR](../images/build-scan-publish-execution-success-step.png)
 
 
-### **5.1.4 Source code retrieval and container security assessment**
+#### **5.1.4 Source code retrieval and container security assessment**
 
 ```yaml
       - name: Checkout repository
@@ -405,7 +406,7 @@ Detailed explanations of these controls are provided in [01-security.md, section
 
 The important distinction is that these assessments now evaluate the **actual image intended for publication**, rather than an independently constructed pre-merge candidate.
 
-### **5.1.5 Publication security boundary**
+#### **5.1.5 Publication security boundary**
 
 Container publication occurs only after the preceding security assessment steps have completed successfully.
  
@@ -414,7 +415,7 @@ Container publication occurs only after the preceding security assessment steps 
 
 This establishes a security boundary between locally constructed software and distributed software artifacts.
 
-### **5.1.6 GitHub Container Registry authentication**
+#### **5.1.6 GitHub Container Registry authentication**
 
 ```yaml
       - name: Log in to GitHub Container Registry
@@ -441,7 +442,7 @@ Using `--password-stdin` avoids placing the token directly in the Docker command
 
 This reduces unnecessary credential exposure through command histories and process arguments.
 
-#### **Authentication considerations**
+**Authentication considerations**
 
 The workflow does not require a separately maintained personal access token for GHCR publication.
 
@@ -455,7 +456,7 @@ packages: write
 
 The authentication credentials used for GHCR are distinct from the AWS credentials obtained through OIDC during subsequent jobs.
 
-### **5.1.7 Container image publication**
+#### **5.1.7 Container image publication**
 
 ```yaml
       - name: Push image
@@ -481,7 +482,7 @@ Publishing an image to GHCR does not automatically establish that the artifact i
 
 That determination is made through the subsequent signing and verification jobs.
 
-### **5.1.8 Immutable image digest resolution**
+#### **5.1.8 Immutable image digest resolution**
 
 This is one of the most important sections of the entire pipeline.
 
@@ -516,7 +517,7 @@ After publication, Docker provides repository digest information associated with
 
 The workflow retrieves this information and separates it into independently reusable identifiers.
 
-#### **Image tags versus image digests**
+##### **Image tags versus image digests**
 
 | Identifier        | Function                                                            |
 | ----------------- | ------------------------------------------------------------------- |
@@ -525,7 +526,7 @@ The workflow retrieves this information and separates it into independently reus
 | Docker image ID   | Identifier derived from the image configuration                     |
 | Git commit SHA    | Identifier for the application source revision                      |
 
-### **Understanding artifact identity** 
+##### **Understanding artifact identity**
 
 **A name assigned to an artifact**
 
@@ -546,11 +547,11 @@ A digest identifies particular content. Modifying the referenced manifest produc
 
 Consequently, signing and verification are performed against digest-based references rather than relying exclusively on image tags.
 
-#### **Bash parameter expansion**
+##### **Bash parameter expansion**
 
 The digest resolution step uses Bash parameter expansion to extract values from the complete reference.
 
-### **Bash parameter expansion demonstration**
+##### **Bash parameter expansion demonstration**
 
 Illustrative parameter expansion. The abbreviated digest is not a valid complete SHA-256 digest.
 
@@ -580,7 +581,7 @@ Illustrative parameter expansion. The abbreviated digest is not a valid complete
 | `${IMAGE_REF##*@}`        | Extract the digest                 |
 | `${IMAGE##*:}`            | Extract the unique build tag       |
 
-#### **Digest validation**
+##### **Digest validation**
 
 ```shell
 test -n "$IMAGE_REPO"
@@ -599,7 +600,7 @@ This prevents malformed artifact references from being propagated to subsequent 
 
 Format validation alone does not establish artifact authenticity. Cryptographic verification is performed later.
 
-### **5.1.9 Job outputs and artifact traceability**
+#### **5.1.9 Job outputs and artifact traceability**
 
 The digest resolution step publishes three outputs through `$GITHUB_OUTPUT`.
 
@@ -622,7 +623,7 @@ This allows subsequent jobs to reference the exact artifact produced by the init
 
 <img src="../images/build-scan-publish-job-outputs.svg" alt="Container.yml - build, scan, publish - job outputs"  style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px">
 
-#### **GitHub Actions output mechanisms**
+##### **GitHub Actions output mechanisms**
 
 | Mechanism        | Scope                                                                     |
 | ---------------- | ------------------------------------------------------------------------- |
@@ -633,7 +634,7 @@ This allows subsequent jobs to reference the exact artifact produced by the init
 
 This establishes a traceable artifact identity across independently executed jobs without requiring shared local filesystem state.
 
-### **5.1.10 Registry credential cleanup**
+#### **5.1.10 Registry credential cleanup**
 
 ```yaml
       - name: Remove GHCR credentials
@@ -647,7 +648,7 @@ Although GitHub-hosted runners are temporary environments, explicitly removing c
 
 The `always()` condition ensures that cleanup is attempted even when an earlier workflow step fails.
 
-#### **Security improvement history**
+##### **Security improvement history**
 
 This cleanup mechanism was introduced after reviewing Docker's warning regarding registry credential storage.
 
@@ -660,7 +661,7 @@ This cleanup mechanism was introduced after reviewing Docker's warning regarding
 
 Credential cleanup is a defense-in-depth measure. It does not eliminate the temporary presence of credentials during authenticated operations, nor does it guarantee cleanup following abrupt runner termination.
 
-### **5.1.11 Security considerations**
+#### **5.1.11 Security considerations**
 
 | Security mechanism                | Implementation                                     |
 | --------------------------------- | -------------------------------------------------- |
@@ -674,7 +675,7 @@ Credential cleanup is a defense-in-depth measure. It does not eliminate the temp
 | Immutable artifact identification | SHA-256 repository digest                          |
 | Credential exposure reduction     | Standard input authentication and explicit logout  |
 
-### **5.1.12 Limitations and residual risk**
+#### **5.1.12 Limitations and residual risk**
 
 | Limitation                            | Implication                                                                     |
 | ------------------------------------- | ------------------------------------------------------------------------------- |
@@ -690,7 +691,7 @@ Credential cleanup is a defense-in-depth measure. It does not eliminate the temp
 
 The final limitation is mitigated by requiring successful signing and verification before the image is transferred to AWS and deployed.
 
-### **5.1.13 NIST SSDF alignment**
+#### **5.1.13 NIST SSDF alignment**
 
 | Practice | Application                                                              |
 | -------- | ------------------------------------------------------------------------ |
@@ -704,9 +705,9 @@ The final limitation is mitigated by requiring successful signing and verificati
 | RV.1     | Identify container vulnerabilities                                       |
 | RV.2     | Prioritize vulnerabilities and enforce remediation criteria              |
  
-## **5.2 Container Signing and Build Provenance (**`sign-attest`**)**
+### **5.2 Container Signing and Build Provenance (**`sign-attest`**)**
 
-#### **Objective**
+**Objective**
 
 Establish the cryptographic identity and build provenance of the published SecureNotes container image before permitting its promotion into the AWS production environment.
 
@@ -720,13 +721,13 @@ The job implements two complementary software supply chain security mechanisms:
 
 A digital signature and a provenance attestation are related but distinct security mechanisms.
 
-### **5.2.1 Execution architecture**
+#### **5.2.1 Execution architecture**
 
 Both signing and attestation target the same container artifact identified by its repository digest. 
 
 <img src="../images/5.2.1-execution-path.svg" alt="Container.yml - verify - execution path"  style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px">
 
-### **5.2.2 Job configuration**
+#### **5.2.2 Job configuration**
 
 ```yaml
   sign-attest:
@@ -754,7 +755,7 @@ Both signing and attestation target the same container artifact identified by it
 
 The image is not rebuilt in this job. Instead, the workflow consumes the immutable artifact reference established by the preceding build job.
 
-### **5.2.3 Registry authentication and Cosign installation**
+#### **5.2.3 Registry authentication and Cosign installation**
 
 ```yaml
       - name: Authenticate to GHCR
@@ -783,7 +784,7 @@ Cosign is part of the Sigstore project, which provides software signing and veri
 
 Together, these components support identity-based software signing and independently verifiable evidence of [signing activity.](https://docs.sigstore.dev/cosign/signing/overview/)  
 
-### **5.2.4 GitHub OIDC availability validation**
+#### **5.2.4 GitHub OIDC availability validation**
 
 ```yaml
       - name: Check GitHub OIDC availability
@@ -820,7 +821,7 @@ This provides an early diagnostic check rather than allowing signing to fail lat
 
 **Security consideration:** The workflow checks the presence of the credentials without printing their values. This check does not independently validate the identity token or establish successful authentication.
 
-### **5.2.5 Keyless signing architecture**
+#### **5.2.5 Keyless signing architecture**
 
 Traditional software signing requires an organization to generate, distribute, protect, rotate, and potentially revoke persistent cryptographic keys.
 
@@ -835,7 +836,7 @@ The ephemeral private key is used during signing without requiring a persistent 
 Fulcio associates the temporary public key with the authenticated identity through a short-lived certificate. [Rekor provides independently verifiable transparency evidence.](https://docs.sigstore.dev/about/security/)  
 
 
-#### **Traditional signing versus keyless signing**
+##### **Traditional signing versus keyless signing**
 
 | Characteristic            | Traditional signing                     | Keyless signing               |
 | ------------------------- | --------------------------------------- | ----------------------------- |
@@ -848,7 +849,7 @@ Fulcio associates the temporary public key with the authenticated identity throu
 
 The term *keyless* does not mean that cryptographic keys are absent. It means that developers do not need to maintain long-lived signing keys.
 
-### **5.2.6 Container signing by digest**
+#### **5.2.6 Container signing by digest**
 
 ```yaml
       - name: Sign image by digest
@@ -865,7 +866,7 @@ Using a digest-based reference binds the signature to specific artifact content 
 
 The signed artifact can subsequently be evaluated against an expected signing identity and trusted certificate issuer.
 
-#### **Security guarantees and boundaries**
+##### **Security guarantees and boundaries**
 
 | Question                                                 | Does signing establish this? |
 | -------------------------------------------------------- | ---------------------------- |
@@ -878,7 +879,7 @@ The signed artifact can subsequently be evaluated against an expected signing id
 
 Digital signing establishes authenticity and integrity relative to the trusted signing identity. It does not establish that the signed software is inherently secure.
 
-### **5.2.7 Build provenance attestation**
+#### **5.2.7 Build provenance attestation**
 
 ```yaml
       - name: Attest build provenance
@@ -903,7 +904,7 @@ The [GitHub attestation mechanism](https://docs.github.com/en/actions/how-tos/se
 
 The signature and provenance attestation both reference the same artifact digest, maintaining a consistent chain of artifact identity.
 
-#### **Conceptual attestation structure**
+##### **Conceptual attestation structure**
 
 The following is a simplified illustration of an in-toto statement containing a SLSA build provenance predicate.
 
@@ -932,7 +933,7 @@ The following is a simplified illustration of an in-toto statement containing a 
 
 This example is conceptual rather than an extracted attestation from a particular SecureNotes release.
 
-### **5.2.8 Signature, provenance and SBOM relationships**
+#### **5.2.8 Signature, provenance and SBOM relationships**
 
 ![Signature vs Provenance vs SBOM](../images/5.2.8%20-%20signature,%20provenance,%20and%20SBOM.png)
 
@@ -949,7 +950,7 @@ These mechanisms are complementary rather than interchangeable.
 
 A mature software supply chain security process combines artifact identity, integrity, provenance, component visibility, vulnerability analysis, and functional verification.
 
-### **5.2.9 Registry credential cleanup**
+#### **5.2.9 Registry credential cleanup**
 
 ```yaml
       - name: Remove GHCR credentials
@@ -961,7 +962,7 @@ As in the preceding build job, registry credentials are explicitly removed after
 
 The cleanup step reduces unnecessary credential persistence within the execution environment and is attempted regardless of preceding step outcomes.
 
-### **5.2.10 Security considerations**
+#### **5.2.10 Security considerations**
 
 | Security mechanism                | Implementation                            |
 | --------------------------------- | ----------------------------------------- |
@@ -980,7 +981,7 @@ The workflow does not directly deploy an artifact simply because signing has com
 
 The subsequent `verify` job independently evaluates the generated cryptographic evidence before permitting publication to Amazon ECR.
 
-### **5.2.11 Limitations and residual risk**
+#### **5.2.11 Limitations and residual risk**
 
 | Limitation                            | Implication                                                                                     |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -997,7 +998,7 @@ The final limitation is particularly important. Signature verification is enforc
 
 Consequently, an authorized deployment outside the pipeline could potentially bypass this verification mechanism.
  
-#### External Signing Infrastructure Incident
+##### External Signing Infrastructure Incident
 
 On December 11, 2026, the Sigstore Rekor transparency log experienced intermittent service failures resulting in HTTP 500 responses during artifact signing.
 
@@ -1014,7 +1015,7 @@ The [SigStore Status](https://status.sigstore.dev/) page for Rekor provides info
 <img src="../images/error-sign-image-by-digtest-rekor-error-message.png" alt="Container.yml workflow - sign-attest - Rekor service down" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px">
 
 
-### **5.2.12 NIST SSDF alignment**
+#### **5.2.12 NIST SSDF alignment**
 
 | Practice | Application                                                          |
 | -------- | -------------------------------------------------------------------- |
@@ -1026,7 +1027,7 @@ The [SigStore Status](https://status.sigstore.dev/) page for Rekor provides info
 
 These controls contribute to NIST SSDF practices without independently establishing complete SSDF or SLSA compliance.
 
-### **5.2.13 Supporting evidence**
+#### **5.2.13 Supporting evidence**
 
 **Successful `Check GitHub OIDC availability` step**: 
 
@@ -1046,28 +1047,28 @@ These controls contribute to NIST SSDF practices without independently establish
 
 ![Container.yml -sign-attest - details](../images/5.2.13-attest-details.png)
 
-#### **Technical references**
+##### **Technical references**
 
 - [Sigstore: Keyless signing overview](https://docs.sigstore.dev/cosign/signing/overview/?utm_source=chatgpt.com)
 - [Sigstore: Signing containers](https://docs.sigstore.dev/cosign/signing/signing_with_containers/?utm_source=chatgpt.com)
 - [GitHub: Artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations?utm_source=chatgpt.com)
 
 
-## **5.3 Cryptographic Verification (**`verify`**)**
+### **5.3 Cryptographic Verification (**`verify`**)**
 
-#### **Objective**
+**Objective**
 
 Independently verify the authenticity, integrity, and build provenance of the published container image before permitting its transfer to Amazon Elastic Container Registry (ECR).
 
 The verification job establishes that generating a signature or attestation is not sufficient by itself. The generated cryptographic evidence must also satisfy explicitly defined trust requirements.
 
-### **5.3.1 Execution architecture**
+#### **5.3.1 Execution architecture**
 
 Simplified verification architecture. Both verification mechanisms must succeed, and registry credential cleanup is attempted before the job completes.
 
 <img src="../images/5.3.1-execution-arch.svg" alt="Containier.yml workflow - verify - execution arch" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
-### **5.3.2 Job configuration**
+#### **5.3.2 Job configuration**
 
 ```yaml
   verify:
@@ -1100,7 +1101,7 @@ Unlike the signing job, the verification job receives no package write, attestat
 
 This implements separation of duties between the creation of cryptographic evidence and its subsequent verification.
 
-### **5.3.3 Registry authentication**
+#### **5.3.3 Registry authentication**
 
 ```yaml
       - name: Log in to GitHub Container Registry
@@ -1116,7 +1117,7 @@ Unlike the preceding build and signing jobs, registry access is restricted to re
 
 This reduces the risk of the verification process modifying the artifact or replacing its associated security evidence.
 
-### **5.3.4 Build provenance verification**
+#### **5.3.4 Build provenance verification**
 
 ```yaml
       - name: Verify build provenance
@@ -1140,7 +1141,7 @@ The verification policy requires provenance associated with the SecureNotes repo
 
 
 
-#### **Expected provenance identity**
+##### **Expected provenance identity**
 
 | Property         | Expected value                          |
 | ---------------- | --------------------------------------- |
@@ -1154,7 +1155,7 @@ This prevents the workflow from simply accepting an arbitrary valid attestation 
 
 The attestation must satisfy the configured provenance verification policy.
 
-### **5.3.5 Cosign signature verification**
+#### **5.3.5 Cosign signature verification**
 
 ```yaml
       - name: Install Cosign
@@ -1178,7 +1179,7 @@ Cosign independently verifies the container signature and evaluates the certific
 
 [Identity-based verification](https://docs.sigstore.dev/cosign/verifying/verify/) allows the workflow to establish trust without distributing or maintaining a persistent public signing key specific to SecureNotes.
 
-### **5.3.6 Certificate identity construction**
+#### **5.3.6 Certificate identity construction**
 
 The expected certificate identity is constructed dynamically using GitHub Actions environment variables.
 
@@ -1208,7 +1209,7 @@ https://token.actions.githubusercontent.com
 
 The certificate identity and issuer requirements work together to establish the expected signing context.
 
-### **5.3.7 Trust policy enforcement**
+#### **5.3.7 Trust policy enforcement**
 
 A cryptographically valid signature is not necessarily a trusted signature.
 
@@ -1261,7 +1262,7 @@ This implements a conjunctive trust model in which no individual successful veri
 | Modified artifact content                             | Rejected if presented with the original signature |
 | Failed provenance verification                        | Rejected                                          |
 
-### **5.3.8 Complementary verification mechanisms**
+#### **5.3.8 Complementary verification mechanisms**
 
 Although GitHub artifact attestation verification and Cosign signature verification overlap in their cryptographic responsibilities, they evaluate distinct evidence.
 
@@ -1279,7 +1280,7 @@ Using both verification mechanisms establishes complementary software supply cha
 
 Neither mechanism independently establishes that the application is free of vulnerabilities or that every preceding security assessment was implemented correctly.
 
-### **5.3.9 Downstream enforcement**
+#### **5.3.9 Downstream enforcement**
 
 The subsequent `publish-ecr` job declares the verification job as a required dependency:
 
@@ -1302,7 +1303,7 @@ Consequently, unsuccessful verification prevents the normal publication and depl
 
 Cryptographic verification therefore functions as an enforceable software supply chain security gate rather than simply providing informational evidence.
 
-### **5.3.10 Registry credential cleanup**
+#### **5.3.10 Registry credential cleanup**
 
 ```yaml
       - name: Remove GHCR credentials
@@ -1316,7 +1317,7 @@ Cleanup is attempted even if provenance or signature verification fails.
 
 This maintains consistency with the credential-handling controls implemented in the preceding build and signing jobs.
 
-### **5.3.11 Security considerations**
+#### **5.3.11 Security considerations**
 
 | Security mechanism               | Implementation                                            |
 | -------------------------------- | --------------------------------------------------------- |
@@ -1332,7 +1333,7 @@ This maintains consistency with the credential-handling controls implemented in 
 | Deployment enforcement           | Required downstream job dependency                        |
 | Credential cleanup               | Explicit Docker logout                                    |
 
-### **5.3.12 Limitations and residual risk**
+#### **5.3.12 Limitations and residual risk**
 
 | Limitation                                    | Implication                                                                                            |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -1346,7 +1347,7 @@ This maintains consistency with the credential-handling controls implemented in 
 | Trusted workflow compromise                   | Malicious artifacts produced by an authorized compromised workflow could satisfy identity requirements |
 | No production admission controller            | External deployments may bypass pipeline verification                                                  |
 
-#### **An interesting discovery for the hardening pass**
+##### **An interesting discovery for the hardening pass**
 
 While checking the GitHub CLI documentation for this section, I also found a security advisory published on September 30, 2026.
 
@@ -1382,7 +1383,7 @@ These additional arguments are supported by the [GitHub CLI](https://cli.github.
 
 **This is a proposed modification, not the current implementation.** We haven't established that the runner uses an affected GitHub CLI version, and we haven't tested the expanded verification command yet.
 
-### **5.3.13 NIST SSDF alignment**
+#### **5.3.13 NIST SSDF alignment**
 
 | Practice | Application                                               |
 | -------- | --------------------------------------------------------- |
@@ -1394,11 +1395,11 @@ These additional arguments are supported by the [GitHub CLI](https://cli.github.
 
 These mappings demonstrate contributions toward SSDF practices rather than complete compliance.
 
-### **5.3.14 Supporting evidence**
+#### **5.3.14 Supporting evidence**
 
 ![Container.yml - verify - build provernance, verify cosign sig](../images/5.3.14-verify-build-provernance-verify-cosign-sig.png)
 
-#### **Technical references**
+**Technical references**
 
 - [GitHub CLI: Attestation verification](https://cli.github.com/manual/gh_attestation_verify?utm_source=chatgpt.com)
 - [Sigstore: Verifying signatures](https://docs.sigstore.dev/cosign/verifying/verify/?utm_source=chatgpt.com)
@@ -1410,7 +1411,7 @@ Welcome back! Let's pick up where we left off. I've retrieved the current `publi
 
 This section is particularly interesting because it connects the GitHub software supply chain to AWS infrastructure. It also contains the image identity protection mechanism that we developed during the rollback experiment.
 
-## **5.4 Amazon ECR Publication (**`publish-ecr`**)**
+### **5.4 Amazon ECR Publication (**`publish-ecr`**)**
 
 #### **Objective**
 
@@ -1418,13 +1419,13 @@ Transfer the successfully verified SecureNotes container image from GitHub Conta
 
 The job establishes authenticated access to AWS, prevents conflicting image publication, and generates the artifact references required for production deployment.
 
-### **5.4.1 Execution architecture**
+#### **5.4.1 Execution architecture**
 
 Successful ECR publication paths. Unexpected lookup errors and image identity mismatches terminate the job.
 
 <img src="../images/5.4.1-execution-path.svg" alt="Container.yml workflow - publish-ecr - normal execution path" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:500px"> 
 
-### **5.4.2 Job configuration**
+#### **5.4.2 Job configuration**
 
 ```yaml
   publish-ecr:
@@ -1465,7 +1466,7 @@ Unlike the signing job, this job does not require permission to modify GHCR pack
 
 Its responsibility is the controlled transfer of an existing, verified software artifact.
 
-### **5.4.3 Retrieve the verified container image**
+#### **5.4.3 Retrieve the verified container image**
 
 ```yaml
       - name: Authenticate to GHCR
@@ -1489,7 +1490,7 @@ This is an important software supply chain security decision. Rebuilding the app
 
 The existing image is instead downloaded for transfer into the AWS container registry.
 
-### **5.4.4 AWS authentication using OpenID Connect**
+#### **5.4.4 AWS authentication using OpenID Connect**
 
 ```yaml
       - name: Configure AWS credentials using OIDC
@@ -1508,7 +1509,7 @@ Federated authentication across the GitHub and AWS trust boundaries.
 <img src="../images/5.4.4-aws-auth-with-openid-connect.svg" alt="Container.yml workflow - publish-ecr - AWS Auth with OpenID Connect" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
 
-#### **IAM trust policy versus permissions policy**
+##### **IAM trust policy versus permissions policy**
 
 | Policy                 | Responsibility                                               |
 | ---------------------- | ------------------------------------------------------------ |
@@ -1519,7 +1520,7 @@ The deployment workflow uses the `github-actions-deploy` role, rather than the r
 
 This distinction separates infrastructure planning from production modification.
 
-### **5.4.5 Amazon ECR authentication**
+#### **5.4.5 Amazon ECR authentication**
 
 ```yaml
       - name: Authenticate to Amazon ECR
@@ -1547,7 +1548,7 @@ ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
 
 This allows the workflow to construct the destination image reference dynamically.
 
-### **5.4.6 Destination image identification**
+#### **5.4.6 Destination image identification**
 
 The publication step begins by validating the build tag and constructing the destination image reference.
 
@@ -1571,7 +1572,7 @@ The unique build tag is preserved during the transfer between registries.
 
 No application source compilation, dependency resolution, or container reconstruction occurs during this transfer.
 
-### **5.4.7 Existing artifact detection and conditional publication**
+#### **5.4.7 Existing artifact detection and conditional publication**
 
 This is the most interesting portion of the job.
 
@@ -1613,7 +1614,7 @@ else
 fi
 ```
 
-#### **Publication decision matrix**
+##### **Publication decision matrix**
 
 | ECR lookup result        | Image comparison | Workflow decision      |
 | ------------------------ | ---------------- | ---------------------- |
@@ -1627,13 +1628,13 @@ The distinction between an absent image and an unsuccessful API request is impor
 
 An authorization failure or AWS service error must not be interpreted as evidence that an image does not exist.
 
-#### **Publication decision architecture** 
+##### **Publication decision architecture** 
 
 <img src="../images/5.4.7-publication-decision-arch.png" alt="Container.yml workflow - publish-ecr - Publication decision architecture" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
 This implementation supports conditional, repeatable publication while preventing an existing artifact with conflicting content from being silently accepted.
 
-### **5.4.8 Image identity comparison**
+#### **5.4.8 Image identity comparison**
 
 ```shell
 EXPECTED_ID=$(docker image inspect \
@@ -1652,7 +1653,7 @@ if [[ "$EXPECTED_ID" != "$ACTUAL_ID" ]]; then
 fi
 ```
 
-#### **Image identity decision matrix**
+##### **Image identity decision matrix**
 
 | Property               | Source image                      | Destination image |
 | ---------------------- | --------------------------------- | ----------------- |
@@ -1667,7 +1668,7 @@ Matching image configuration IDs provides evidence that the image configurations
 
 This distinction should be preserved when describing the security guarantees of the cross-registry transfer.
 
-### **5.4.9 ECR image tag immutability**
+#### **5.4.9 ECR image tag immutability**
 
 Amazon ECR was previously configured to use immutable image tags.
 
@@ -1689,7 +1690,7 @@ This provides defense in depth at both the workflow and registry levels.
 
 <img src="../images/5.4.9-immutable.png" alt="Container.yml workflow - publish-ecr - immutable tags" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
-### **5.4.10 Resolve the destination image digest**
+#### **5.4.10 Resolve the destination image digest**
 
 ```shell
 ECR_DIGEST=$(aws ecr describe-images \
@@ -1721,7 +1722,7 @@ The resulting digest is validated against the expected SHA-256 format.
 
 The workflow then constructs an immutable destination image reference.
 
-### **5.4.11 Deployment outputs**
+#### **5.4.11 Deployment outputs**
 
 ```shell
 echo "ECR_IMAGE_REF=${ECR_IMAGE_REF}" >> "${GITHUB_ENV}"
@@ -1750,7 +1751,7 @@ The use of unique tags and ECR tag immutability protects this reference against 
 
 The digest-based reference is generated and retained for artifact traceability.
 
-### **5.4.12 Publication evidence and GitHub Actions summary**
+#### **5.4.12 Publication evidence and GitHub Actions summary**
 
 ```shell
 {
@@ -1768,7 +1769,7 @@ The digest-based reference is generated and retained for artifact traceability.
 
 The workflow generates a structured publication summary associating the verified source artifact with its destination references.
 
-#### **AWS ECR Publication**
+##### **AWS ECR Publication**
 
 <img src="../images/5.4.12-aws-ecr-publication.png" alt="Container.yml workflow - publish-ecr - AWS ECR Publication" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
@@ -1780,7 +1781,7 @@ This provides evidence supporting:
 - Investigation of conflicting artifact identities.
 - Identification of previously published release artifacts.
 
-### **5.4.13 Credential cleanup**
+#### **5.4.13 Credential cleanup**
 
 ```yaml
       - name: Remove GHCR credentials
@@ -1802,7 +1803,7 @@ The workflow therefore addresses three different credential categories.
 
 These mechanisms reduce persistent credential storage without requiring long-lived AWS access keys.
 
-### **5.4.14 Security considerations**
+#### **5.4.14 Security considerations**
 
 | Security mechanism                  | Implementation                                         |
 | ----------------------------------- | ------------------------------------------------------ |
@@ -1818,7 +1819,7 @@ These mechanisms reduce persistent credential storage without requiring long-liv
 | Artifact traceability               | GHCR and ECR references                                |
 | Credential cleanup                  | Explicit logout and action cleanup                     |
 
-### **5.4.15 Limitations and residual risk**
+#### **5.4.15 Limitations and residual risk**
 
 | Limitation                               | Implication                                                                                   |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -1833,7 +1834,7 @@ These mechanisms reduce persistent credential storage without requiring long-liv
 | No explicit AWS session duration         | Credential lifetime is determined by action and role configuration                            |
 | No dedicated publication report artifact | Publication evidence is primarily retained in workflow logs and summaries                     |
 
-#### **Potential hardening improvements**
+##### **Potential hardening improvements**
 
 Four particularly worthwhile additions to the growing hardening backlog:
 
@@ -1846,7 +1847,7 @@ Four particularly worthwhile additions to the growing hardening backlog:
 
 The post-push comparison would extend the existing identity protection mechanism to newly published images, rather than only images that already exist.
 
-### **5.4.16 NIST SSDF alignment**
+#### **5.4.16 NIST SSDF alignment**
 
 | Practice | Application                                                               |
 | -------- | ------------------------------------------------------------------------- |
@@ -1858,7 +1859,7 @@ The post-push comparison would extend the existing identity protection mechanism
 
 These mappings represent contributions toward the SSDF practices rather than complete compliance.
 
-### **5.4.17 Supporting evidence**
+#### **5.4.17 Supporting evidence**
 
 **AWS IAM deployment role trust policy** - Federated identity restrictions     
 
@@ -1888,16 +1889,16 @@ These mappings represent contributions toward the SSDF practices rather than com
 
 <img src="../images/build-scan-publish-execution-failed-step.png" alt="Container.yml workflow - publish-ecr - something" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
-#### **Technical references**
+**Technical references**
 
 - [GitHub: Configuring OpenID Connect in AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws?utm_source=chatgpt.com)
 - [AWS: ECR private registry authentication](https://docs.aws.amazon.com/AmazonECR/latest/userguide/registry_auth.html?utm_source=chatgpt.com)
 - [AWS: ECR image tag immutability](https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-tag-mutability.html?utm_source=chatgpt.com)
 - [AWS: Amazon ECR Login GitHub Action](https://github.com/aws-actions/amazon-ecr-login?utm_source=chatgpt.com)
 
-## **5.6 Production Integration Testing (**`integration-tests`**)**
+### **5.6 Production Integration Testing (**`integration-tests`**)**
 
-#### **Objective**
+**Objective**
 
 Validate the functionality and security behavior of the deployed SecureNotes application through automated HTTP requests against the production API.
 
@@ -1905,13 +1906,13 @@ Unlike the earlier Pytest and DAST assessments, production integration testing e
 
 Successful deployment activation alone does not establish that the application functions correctly.
 
-### **5.6.1 Execution architecture**
+#### **5.6.1 Execution architecture**
 
 Production integration testing provides the final functional and security validation of the normal deployment path.
 
 <img src="../images/5.6.1-integration-tests-execution-arch.svg" alt="Container.yml workflow - integration tests - execution path" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
-### **5.6.2 Job configuration**
+#### **5.6.2 Job configuration**
 
 ```yaml
   integration-tests:
@@ -1936,7 +1937,7 @@ The integration testing job does not require AWS credentials, registry authentic
 
 It interacts with SecureNotes through the same public API exposed to application clients.
 
-### **5.6.3 Integration test environment**
+#### **5.6.3 Integration test environment**
 
 ```yaml
       - name: Checkout repository
@@ -1968,7 +1969,7 @@ requests==2.34.2
 
 Explicit version pinning improves the reproducibility of the integration testing environment, although transitive dependencies are not completely locked.
 
-### **5.6.4 Production test execution**
+#### **5.6.4 Production test execution**
 
 ```yaml
 - name: Run production integration tests
@@ -1999,7 +2000,7 @@ integration/conftest.py
 integration/test_life_api.py
 ```
 
-#### **Structured test evidence**
+##### **Structured test evidence**
 
 | Configuration             | Purpose                                                                |
 | ------------------------- | ---------------------------------------------------------------------- |
@@ -2012,7 +2013,7 @@ integration/test_life_api.py
 
 JUnit XML supports automated analysis of test outcomes, execution durations, assertion failures, and test errors.
 
-### **5.6.5 Production testing architecture**
+#### **5.6.5 Production testing architecture**
 
 <img src="../images/5.6.5-testing-architecture.svg" alt="Container.yml workflow - integration tests - testing arch" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
@@ -2020,11 +2021,11 @@ The integration test client interacts only with the public application API. Data
 
 This architecture provides black-box testing of the deployed application without granting the test process direct access to its underlying infrastructure.
 
-### **5.6.6 Test fixtures and persistent test identities**
+#### **5.6.6 Test fixtures and persistent test identities**
 
 The integration suite uses Pytest fixtures to establish reusable HTTP communication and authenticated test identities.
 
-#### **API communication fixture**
+##### **API communication fixture**
 
 ```python
 @pytest.fixturedef api(base_url):    
@@ -2040,7 +2041,7 @@ def send(method, path, **kwargs):
 
 This fixture centralizes HTTP request construction and establishes a 30-second timeout for individual requests.
 
-#### **Fixtures for using existing and temporary test users**
+##### **Fixtures for using existing and temporary test users**
 
 Existing, permenant integration test user account information is arranged below in a dictionary.  The actual values are stored in environment variables and accessed though GitHub Secrets when testing during workflows.  
 
@@ -2136,7 +2137,7 @@ def get_authenticated_user(login):
 The temporary account creation mechanism also verifies registration and authentication as prerequisites for subsequent security testing.
 
 
-#### **Required environment configuration**
+##### **Required environment configuration**
 
 ```python
 @pytest.fixture(scope="module")
@@ -2153,7 +2154,7 @@ The integration suite explicitly fails when its target application URL is unavai
 
 This prevents a misconfigured testing environment from being incorrectly interpreted as successful application verification.
 
-#### **Persistent test identities**
+##### **Persistent test identities**
 
 ```yaml
 @pytest.fixture
@@ -2172,7 +2173,7 @@ Both fixtures use Pytest's default function scope, allowing each test requiring 
 
 This is particularly important because the logout regression test intentionally revokes its authentication token.
 
-#### **Fixture dependency architecture**
+##### **Fixture dependency architecture**
 
 <img src="../images/5.6.6-fixture-dependency-architecture.png" alt="Dast Execution Architecture" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px">  
 
@@ -2191,7 +2192,7 @@ The `make_user` fixture remains available for future registration testing, but n
 
 Therefore, routine integration test execution no longer creates new persistent user accounts.
 
-## **5.6.7 Integration test inventory**
+#### **5.6.7 Integration test inventory**
 
 The current integration suite contains six test functions.
 
@@ -2206,7 +2207,7 @@ The current integration suite contains six test functions.
 
 Although the suite contains six test functions, several functions perform multiple HTTP requests and security assertions.
 
-#### **Expected security responses**
+##### **Expected security responses**
 
 | Test operation                      | Expected response          |
 | ----------------------------------- | -------------------------- |
@@ -2224,7 +2225,7 @@ Although the suite contains six test functions, several functions perform multip
 
 These assertions establish the expected production API security contract.
 
-#### **HTTP security header verification**
+##### **HTTP security header verification**
 
 ```python
 def test_security_headers_on_health(client):
@@ -2246,7 +2247,7 @@ The cache control assertion extends production regression coverage following the
 
 Also remove the registration assertion from the table of expected security responses. Registration is no longer exercised by the current production integration suite.
 
-## **5.6.8 Broken Object Level Authorization verification**
+#### **5.6.8 Broken Object Level Authorization verification**
 
 The note lifecycle test evaluates resource ownership using two independently authenticated user identities.
 
@@ -2270,7 +2271,7 @@ The test therefore evaluates both unauthorized request rejection and the resulti
 
 This distinction is important because an error response alone does not establish that an unauthorized operation had no side effects.
 
-### **5.6.9 JWT revocation verification**
+#### **5.6.9 JWT revocation verification**
 
 ```python
 def test_logout_revokes_token(api, owner):
@@ -2291,7 +2292,7 @@ The function-scoped owner fixture ensures that the JWT revoked during this test 
 
 This evaluates the deployed application-level token revocation mechanism rather than merely confirming that a logout endpoint exists.
 
-### **5.6.10 Production test data management**
+#### **5.6.10 Production test data management**
 
 The integration suite separates temporary test data management from application behavior assertions through a dedicated Pytest fixture.
 
@@ -2339,7 +2340,7 @@ The fixture uses `yield` to separate resource creation from teardown.
 
 Once the fixture successfully reaches its `yield` statement, Pytest attempts the teardown operations even if the consuming test fails an assertion.
 
-#### **Cleanup response interpretation**
+##### **Cleanup response interpretation**
 
 | HTTP response  | Interpretation                      | Cleanup behavior |
 | -------------- | ----------------------------------- | ---------------- |
@@ -2351,7 +2352,7 @@ HTTP 404 is acceptable because the note lifecycle test may have already deleted 
 
 The subsequent collection request verifies that the note is no longer visible to its owner.
 
-#### **Test data lifecycle**
+##### **Test data lifecycle**
 
 | Test data                       | Lifecycle                                                    |
 | ------------------------------- | ------------------------------------------------------------ |
@@ -2365,7 +2366,7 @@ The subsequent collection request verifies that the note is no longer visible to
 
 Fixture teardown cannot guarantee cleanup following abrupt runner termination, network interruption, or failure before the fixture reaches `yield`.
 
-### **5.6.11 Integration testing as a deployment gate**
+#### **5.6.11 Integration testing as a deployment gate**
 
 Pytest communicates the overall test execution result through its process exit status.
 
@@ -2388,7 +2389,7 @@ Unlike pre-merge validation, which prevents unacceptable changes from entering t
 
 Consequently, recovery mechanisms are required to address failures detected at this stage.
 
-### **5.6.12 Comparison of application testing environments**
+#### **5.6.12 Comparison of application testing environments**
 
 | Characteristic                  | Pytest regression         | ZAP OpenAPI passive assessment     | Production integration |
 | ------------------------------- | ------------------------- | -------------------- | ---------------------- |
@@ -2404,7 +2405,7 @@ Consequently, recovery mechanisms are required to address failures detected at t
 
 These testing methodologies provide complementary security coverage throughout the software development and deployment lifecycle.
 
-### **5.6.13 Security considerations**
+#### **5.6.13 Security considerations**
 
 | Security mechanism                 | Implementation                                          |
 | ---------------------------------- | ------------------------------------------------------- |
@@ -2427,7 +2428,7 @@ These testing methodologies provide complementary security coverage throughout t
 | Structured evidence                | JUnit XML artifact                                      |
 | Automated recovery                 | Integration failure evaluated by rollback job           |
 
-### **5.6.14 Limitations and residual risk**
+#### **5.6.14 Limitations and residual risk**
 We can remove several previous limitations because they have already been addressed.
 
 | Limitation                               | Implication                                                                      |
@@ -2443,7 +2444,7 @@ We can remove several previous limitations because they have already been addres
 | No runtime release identity              | Tests do not independently establish the image digest serving requests           |
 | Historical release compatibility         | Current regression assertions may not be supported by previously deployed images |
 
-#### **Recovery testing compatibility**
+##### **Recovery testing compatibility**
 
 The recovery verification job executes the integration tests from the current source revision against the restored application image.
 
@@ -2453,7 +2454,7 @@ For example, restoring an image constructed before the addition of `Cache-Contro
 
 This is an important distinction between application recovery and compatibility with current security acceptance criteria.
 
-### **5.6.15 NIST SSDF alignment**
+#### **5.6.15 NIST SSDF alignment**
 
 | Practice | Application                                                           |
 | -------- | --------------------------------------------------------------------- |
@@ -2465,7 +2466,7 @@ This is an important distinction between application recovery and compatibility 
 
 These mappings represent contributions toward SSDF practices rather than complete compliance.
 
-### **5.6.16 Supporting evidence** 
+#### **5.6.16 Supporting evidence** 
 
 Successful production integration testing demonstrating application availability, authentication enforcement, JWT revocation, resource ownership validation, and note lifecycle functionality.
 
@@ -2484,9 +2485,9 @@ Successful production integration testing demonstrating application availability
 <img src="../images/5.6.16-integration-results-xml.png" alt="Container.yml workflow - integration tests - Artifact Results XML" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
 
-## **5.7 Automated Deployment Recovery (**`rollback-lightsail`**)**
+### **5.7 Automated Deployment Recovery (**`rollback-lightsail`**)**
 
-#### **Objective**
+**Objective**
 
 The `rollback-lightsail` job implements automated recovery from unsuccessful production deployments and failed post-deployment integration tests.
 
@@ -2494,7 +2495,7 @@ Unlike preventive security controls that block artifacts before publication, thi
 
 Recovery is treated as a separate operational outcome. Successfully recovering the application does not convert the original failed release into a successful release.
 
-### **5.7.1 Execution architecture**
+#### **5.7.1 Execution architecture**
 
  <img src="../images/5.7.1-execution-arch.png" alt="Container.yml workflow - rollbacks - execution path" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
@@ -2507,7 +2508,7 @@ The recovery mechanism provides two levels of validation:
 
 These responsibilities are deliberately separated into two jobs.
 
-### **5.7.2 Job configuration**
+#### **5.7.2 Job configuration**
 
 ```yaml
 rollback-lightsail:
@@ -2546,7 +2547,7 @@ rollback-lightsail:
 
 The explicit status condition allows the job to execute following dependency failure rather than inheriting GitHub Actions' default success requirement.
 
-### **5.7.3 Recovery decision matrix**
+#### **5.7.3 Recovery decision matrix**
 
 | Deployment result | Integration result | Versions available | Recovery                                    |
 | ----------------- | ------------------ | ------------------ | ------------------------------------------- |
@@ -2561,7 +2562,7 @@ This conditional structure prevents failures occurring before production deploym
 
 It also prevents the workflow from attempting rollback without sufficient deployment identity information.
 
-### **5.7.4 Recovery environment**
+#### **5.7.4 Recovery environment**
 
 ```yaml
 env:
@@ -2586,7 +2587,7 @@ The rollback job receives deployment metadata directly from `deploy-lightsail`.
 
 Passing explicit version identifiers is preferable to selecting the most recently created inactive deployment, which may not represent the correct recovery target.
 
-### **5.7.5 AWS authentication**
+#### **5.7.5 AWS authentication**
 
 ```yaml
 - name: Configure AWS credentials using OIDC
@@ -2604,7 +2605,7 @@ The action reference reflects the recently merged Dependabot update.
 
 A separate recovery-specific IAM role could further distinguish deployment and recovery responsibilities, although both operations currently require similar Lightsail permissions.
 
-### **5.7.6 Shell safety and temporary configuration protection**
+#### **5.7.6 Shell safety and temporary configuration protection**
 
 ```shell
 set -euo pipefail
@@ -2629,7 +2630,7 @@ Lightsail deployment configuration may contain sensitive application environment
 
 These temporary files are not uploaded as workflow artifacts.
 
-### **5.7.7 Deployment version validation**
+#### **5.7.7 Deployment version validation**
 
 Before interacting with the production service, the rollback script validates both deployment identifiers.
 
@@ -2654,7 +2655,7 @@ These checks enforce the following requirements:
 
 This prevents malformed or inconsistent deployment metadata from being used to select a recovery image.
 
-### **5.7.8 Inspect the current production deployment**
+#### **5.7.8 Inspect the current production deployment**
 
 ```shell
 aws lightsail get-container-services \
@@ -2682,7 +2683,7 @@ This ensures an active deployment exists and no subsequent deployment is current
 
 The purpose is to avoid interfering with an in-progress activation operation.
 
-### **5.7.9 Active deployment identity verification**
+#### **5.7.9 Active deployment identity verification**
 
 The current implementation distinguishes three recovery scenarios.
 
@@ -2710,7 +2711,7 @@ If Lightsail has already retained the previous deployment, creating another depl
 
 If an unrelated deployment is active, recovery terminates rather than overwriting it.
 
-#### **Recovery decision architecture**
+##### **Recovery decision architecture**
 
 <img src="../images//5.7.9-ative-deployment-identtiy-verification.png" alt="Container.yml workflow - rollbacks - recovery decision architecture" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
@@ -2718,7 +2719,7 @@ This is an important protection against stale workflow state and unintended depl
 
 It is not, however, an atomic locking mechanism. External deployment changes occurring after the state inspection remain a residual risk.
 
-### **5.7.10 Retrieve the previous container image**
+#### **5.7.10 Retrieve the previous container image**
 
 ```shell
 PREVIOUS_IMAGE=$(aws lightsail \
@@ -2743,7 +2744,7 @@ Instead, it relies on the previously published container image remaining availab
 
 This establishes a direct relationship between artifact retention, tag immutability, and operational recovery.
 
-### **5.7.11 Preserve the current production configuration**
+#### **5.7.11 Preserve the current production configuration**
 
 ```shell
 jq \
@@ -2771,7 +2772,7 @@ The recovery procedure changes only the application image within the current con
 | Public endpoint configuration | Preserved                                  |
 | Database contents             | Unchanged by the rollback operation itself |
 
-#### **Image-only rollback architecture**
+##### **Image-only rollback architecture**
 
 <img src="../images/5.7.11-preserve-current-prod-configs.png" alt="Container.yml workflow - rollbacks - image-only rollback architecture" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
@@ -2783,7 +2784,7 @@ That distinction is deliberate. Reintroducing historical environment variables c
 
 The trade-off is that an older application image must remain compatible with the current configuration and database schema.
 
-### **5.7.12 Create the recovery deployment**
+#### **5.7.12 Create the recovery deployment**
 
 ```shell
 if ! VERSION=$(aws lightsail \
@@ -2815,13 +2816,13 @@ echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
 This ensures that the recovery operation has produced a deployment identifier newer than the unsuccessful release.
 
-#### **Deployment version progression**
+##### **Deployment version progression**
 
 <img src="../images/5.7.12-deployment-version-progression.png" alt="Container.yml workflow - rollbacks - Deployment version progression" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
 This preserves deployment history and supports subsequent investigation.
 
-### **5.7.13 Wait for recovery deployment activation**
+#### **5.7.13 Wait for recovery deployment activation**
 
 The recovery job uses a bounded polling mechanism similar to the production deployment job.
 
@@ -2866,7 +2867,7 @@ The polling mechanism evaluates the specific recovery deployment version rather 
 
 This prevents an unrelated active deployment from satisfying the recovery activation requirement.
 
-### **5.7.14 Verify recovered application health**
+#### **5.7.14 Verify recovered application health**
 
 ```shell
 curl --fail --silent --show-error \
@@ -2899,13 +2900,13 @@ This establishes two distinct recovery requirements:
 
 Neither verification independently establishes that database operations or authorization controls are functioning correctly. Those responsibilities belong to the subsequent `rollback-verification` job.
 
-### **5.7.15 Recovery evidence and GitHub Actions summary**
+#### **5.7.15 Recovery evidence and GitHub Actions summary**
 
 Following successful deployment recovery and health verification, the workflow publishes a structured Markdown summary to `$GITHUB_STEP_SUMMARY`.
 
 An example based on the controlled rollback exercise is shown below.
 
-## **SecureNotes Deployment Recovery**
+##### **SecureNotes Deployment Recovery**
 
 | Failed deployment       | 8      |
 | ----------------------- | ------ |
@@ -2918,7 +2919,7 @@ Notice that the summary explicitly distinguishes recovery success from release s
 
 The original release remains classified as unsuccessful, even when application availability has been restored.
 
-### **5.7.16 Security considerations**
+#### **5.7.16 Security considerations**
 
 | Security consideration               | Implemented control                                           |
 | ------------------------------------ | ------------------------------------------------------------- |
@@ -2936,7 +2937,7 @@ The original release remains classified as unsuccessful, even when application a
 | False application recovery           | Public health verification and subsequent integration testing |
 | Loss of failure evidence             | Original workflow failure status preserved                    |
 
-### **5.7.17 Limitations and residual risk**
+#### **5.7.17 Limitations and residual risk**
 
 | Limitation                                     | Implication                                                                   |
 | ---------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -2954,7 +2955,7 @@ The original release remains classified as unsuccessful, even when application a
 | Availability guarantees                        | Zero downtime has not been established                                        |
 | Success-only recovery summary                  | Failed recovery attempts rely primarily on workflow logs                      |
 
-#### **Potential hardening improvements**
+**Potential hardening improvements**
 
 There are several improvements that could strengthen recovery assurance without substantially redesigning the deployment architecture.
 
@@ -2972,7 +2973,7 @@ There are several improvements that could strengthen recovery assurance without 
 
 These are proposed improvements, not implemented controls.
 
-### **5.7.18 NIST SSDF alignment**
+#### **5.7.18 NIST SSDF alignment**
 
 The recovery mechanism contributes toward the following practices in [NIST SP 800-218, SSDF Version 1.1](https://csrc.nist.gov/pubs/sp/800/218/final?).
 
@@ -2990,7 +2991,7 @@ Rollback can mitigate exposure to a defective release, but it does not necessari
 
 These mappings represent contributions toward SSDF practices rather than complete compliance.
 
-### **5.7.19 Supporting evidence**
+#### **5.7.19 Supporting evidence**
 
 A controlled rollback exercise was performed using a temporary workflow mechanism that intentionally failed the release verification stage after successful production integration testing.
 
@@ -3025,19 +3026,19 @@ Verified historical workflow job outcomes. The release failed as intended while 
 <img src="../images/5.7.19-deployment-versions.png" alt="Container.yml workflow - rollbacks - execution path" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px">   
 
 
-## **5.8 Post-Rollback Integration Testing (**`rollback-verification`**)**
+### **5.8 Post-Rollback Integration Testing (**`rollback-verification`**)**
 
-#### **Objective**
+**Objective**
 
 The `rollback-verification` job establishes whether the recovered application satisfies the functional and security regression requirements used during ordinary production deployment verification.
 
 Restoring application availability is insufficient if authentication, authorization, database operations, or session invalidation controls no longer behave correctly.
 
-### **5.8.1 Execution architecture**
+#### **5.8.1 Execution architecture**
 
 <img src="../images/5.8.1-execution-arch.png" alt="Container.yml workflow - rollbacks - execution path" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
-### **5.8.2 Job configuration**
+#### **5.8.2 Job configuration**
 
 ```yaml
 rollback-verification:
@@ -3063,7 +3064,7 @@ Unlike `rollback-lightsail`, it does not require AWS authentication or infrastru
 
 The separation implements least privilege by limiting the recovery testing job to application-level operations.
 
-### **5.8.3 Prepare the testing environment**
+#### **5.8.3 Prepare the testing environment**
 
 ```yaml
 - name: Checkout repository
@@ -3086,7 +3087,7 @@ This reduces differences between the two verification environments.
 
 Recent integration testing improvements introduced explicit direct dependency versions, improving reproducibility compared with installing the latest available versions during every workflow execution.
 
-### **5.8.4 Authentication rate-limit consideration**
+#### **5.8.4 Authentication rate-limit consideration**
 
 ```yaml
 - name: Allow authentication rate limits to reset
@@ -3101,7 +3102,7 @@ The workflow introduces a 60-second delay to allow the existing login rate-limit
 
 This reduces the likelihood of false recovery failures, although it does not guarantee that other requests will not consume the available rate-limit allowance.
 
-### **5.8.5 Execute recovery integration tests**
+#### **5.8.5 Execute recovery integration tests**
 
 ```yaml
 - name: Verify recovered application
@@ -3129,7 +3130,7 @@ The recovery job deliberately reuses the ordinary production integration suite r
 
 This approach reduces test duplication and ensures that the recovered application is evaluated against the same acceptance criteria as a newly deployed application.
 
-### **5.8.6 Structured recovery evidence**
+#### **5.8.6 Structured recovery evidence**
 
 ```yaml
 - name: Upload recovery test results
@@ -3157,7 +3158,7 @@ The artifact upload is attempted even when integration tests fail, preserving in
 
 A missing report generates a warning rather than introducing a separate failure condition. The original test execution status remains authoritative.
 
-### **5.8.7 Recovery verification summary**
+#### **5.8.7 Recovery verification summary**
 
 ```yaml
 - name: Publish recovery verification summary
@@ -3175,7 +3176,7 @@ A missing report generates a warning rather than introducing a separate failure 
 
 Unlike the infrastructure recovery summary, this summary is configured to execute regardless of preceding step success or failure, subject to runner availability.
 
-## **Post-Rollback Integration Testing**
+##### **Post-Rollback Integration Testing**
 
 |Description|Completion| 
 |--|--|
@@ -3184,7 +3185,7 @@ Unlike the infrastructure recovery summary, this summary is configured to execut
 
 The two outcomes are deliberately retained independently.
 
-### **5.8.8 Combined deployment and recovery decision matrix**
+#### **5.8.8 Combined deployment and recovery decision matrix**
 
 | Deployment | Integration | Rollback | Recovery tests | Interpretation                                  |
 | ---------- | ----------- | -------- | -------------- | ----------------------------------------------- |
@@ -3199,7 +3200,7 @@ The final row may require manual investigation even if the previous deployment r
 
 A successful recovery does not change the failed status of the original deployment workflow.
 
-### **5.8.9 Security considerations**
+#### **5.8.9 Security considerations**
 
 | Security consideration               | Implemented control                                   |
 | ------------------------------------ | ----------------------------------------------------- |
@@ -3214,7 +3215,7 @@ A successful recovery does not change the failed status of the original deployme
 | Loss of test evidence                | JUnit XML artifact retention                          |
 | Misleading release status            | Explicit separation of release and recovery outcomes  |
 
-### **5.8.10 Limitations and residual risk**
+#### **5.8.10 Limitations and residual risk**
 
 | Limitation                                | Implication                                                       |
 | ----------------------------------------- | ----------------------------------------------------------------- |
@@ -3232,7 +3233,7 @@ For example, if a future release introduces a new security header and its corres
 
 This introduces a trade-off between backward compatibility and enforcing current security requirements.
 
-### **5.8.11 NIST SSDF alignment**
+#### **5.8.11 NIST SSDF alignment**
 
 | Practice | Application                                                          |
 | -------- | -------------------------------------------------------------------- |
@@ -3244,7 +3245,7 @@ This introduces a trade-off between backward compatibility and enforcing current
 
 These are partial mappings to SSDF Version 1.1 rather than assertions of complete compliance.
 
-### **5.8.12 Supporting evidence**
+#### **5.8.12 Supporting evidence**
 
 The controlled recovery exercise successfully executed the original production integration suite following restoration of the previous application image.
 
