@@ -227,7 +227,7 @@ This addresses the potential exposure of:
 
 This represents a project-specific security requirement expressed as executable code rather than relying exclusively on developer awareness or manual code review.
 
-We'll document the actual rule implementation separately in `04-semgrep.md`.
+Detailed rule implementation, security requirements, pattern coverage, and validation examples are documented in [Custom Semgrep Security Rules](../readme/semgrep-custom-rules.md).
 
 #### 4.2.6 **Security considerations**
 
@@ -865,7 +865,7 @@ Raw Terraform plans (`tfplan.binary` and `tfplan.json`) are not uploaded because
 
 A separate workflow, `terraform-plan.yml`, provides authenticated infrastructure planning using temporary AWS credentials obtained through GitHub OIDC. This preserves the credential-free execution boundary of the existing `iac-policy` job.
 
-## **4.5 Container Security Validation (**`container-check`**)**
+### **4.5 Container Security Validation (**`container-check`**)**
 
 #### **Objective**
 
@@ -1224,7 +1224,7 @@ Unlike Static Application Security Testing (SAST), which analyzes source code, D
 
 Normal DAST execution sequence. Report upload is attempted even when a preceding step fails.
 
-<img src="../images/workflow-container-check-execution-arch.svg" alt="Security.yml workflow - Dast job" style="background-color: #ffffff; padding: 10px; border-radius: 6px;"> 
+<img src="../images/dast-execution-architecture.png" alt="Security.yml workflow - Dast - Execution Architecture" style="background-color: #ffffff; padding: 10px; border-radius: 6px;"> 
 
 #### **4.6.2 Job configuration**
 
@@ -1350,34 +1350,76 @@ If database initialization fails or the application does not become available wi
 
 The ZAP passive scan performs application discovery followed by passive security analysis of observed HTTP traffic.
 
-| Configuration            | Purpose                                                             |
-| ------------------------ | ------------------------------------------------------------------- |
-| `--network dast-network` | Connects ZAP to the application network                             |
-| `/zap/wrk/:rw`           | Provides writable storage for assessment reports                    |
-| `zaproxy/zap-stable`     | Specifies the ZAP scanner container                                 |
-| `zap-baseline.py`        | Executes the baseline security assessment                           |
-| `-t`                     | Identifies the application target                                   |
-| `-S`                     | Skips active attack scanning target                                   |
-| `-r`                     | Generates a human-readable HTML report                              |
-| `-J`                     | Generates a machine-readable JSON report                            |
-| `-I`                     | Prevents WARN findings alone from causing a failing ZAP exit status |
+**Command configuration**:
 
-The `-I` argument allows the workflow to proceed to its own severity-based policy when ZAP reports warning-level findings. Other ZAP execution failures can still fail the step.
+| Configuration              | Purpose                                                             |
+| -------------------------- | ------------------------------------------------------------------- |
+| `--network dast-network`   | Connects ZAP to the disposable application                          |
+| `/zap/wrk/:rw`             | Provides writable report storage                                    |
+| `/zap/wrk/openapi.yaml:ro` | Makes the API specification available as a read-only file           |
+| `zaproxy/zap-stable`       | Selects the OWASP ZAP scanner image                                 |
+| `zap-api-scan.py`          | Executes an API-oriented security assessment                        |
+| `-t /zap/wrk/openapi.yaml` | Specifies the API definition to import                              |
+| `-f openapi`               | Identifies the API definition format                                |
+| `-S`                       | Skips the active attack scanning phase                              |
+| `-r zap-report.html`       | Generates human-readable assessment evidence                        |
+| `-J zap-report.json`       | Generates machine-readable assessment evidence                      |
+| `-I`                       | Prevents WARN findings alone from causing a failing ZAP exit status |
 
-**Baseline scanning versus active scanning**
+The scanner uses the server address defined within the OpenAPI specification:
 
-| Capability                         | Baseline scan          | Active scan          |
-| ---------------------------------- | ---------------------- | -------------------- |
-| Application discovery              | Yes                    | Yes, when configured |
-| Passive HTTP analysis              | Yes                    | Can be included      |
-| Deliberate attack payloads         | No active attack phase | Yes                  |
-| Automated vulnerability discovery  | Limited                | More extensive       |
-| Potential application side effects | Generally lower        | Higher               |
-| Implemented in `security.yml`      | Yes                    | No                   |
+```yaml
+servers:
+  - url: http://securenotes-dast:5000
+    description: Isolated DAST testing environment
+```
 
-The automated workflow performs baseline scanning. Additional authenticated API testing, authorization testing, and manual security experiments are documented separately in `owasp-zap.md`.
+This establishes an explicit relationship between the API contract and the disposable testing environment.
 
-This distinction prevents overstating the automated workflow's security coverage.
+**Comparison of DAST methodologies**:
+
+| Capability                        | Previous baseline scan | Current API passive scan | Active API scan   |
+| --------------------------------- | ---------------------- | ------------------------ | ----------------- |
+| Primary discovery mechanism       | Spider                 | API specification        | API specification |
+| Explicit endpoint inventory       | Limited                | Yes                      | Yes               |
+| Request schema information        | Limited                | Yes                      | Yes               |
+| Passive HTTP analysis             | Yes                    | Yes                      | Yes               |
+| Active attack scanning            | No                     | No                       | Yes               |
+| Potential state-changing requests | Possible               | Possible                 | Yes               |
+| Implemented in current workflow   | No                     | Yes                      | No                |
+
+Passive scanning should not be confused with read-only application interaction. OpenAPI import and exploration may generate requests using state-changing HTTP methods, including POST, PUT, and DELETE.
+
+The disposable SQLite environment therefore remains an important security boundary.
+
+**OpenAPI endpoint coverage**:
+
+The current specification describes eight API operations across six endpoint paths.
+
+| Method | Endpoint           | Authentication required |
+| ------ | ------------------ | ----------------------- |
+| GET    | `/health`          | No                      |
+| POST   | `/register`        | No                      |
+| POST   | `/login`           | No                      |
+| GET    | `/notes`           | Yes                     |
+| POST   | `/notes`           | Yes                     |
+| PUT    | `/notes/{note_id}` | Yes                     |
+| DELETE | `/notes/{note_id}` | Yes                     |
+| DELETE | `/logout`          | Yes                     |
+
+<img src="../images/dast-declared-openapi-operations.png" alt="Terraform Execution Plan" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
+
+**Authentication boundary**:
+
+Although the OpenAPI specification declares JWT bearer authentication, the current automated ZAP workflow does not configure a complete authenticated session.
+
+Declaring an authentication scheme does not automatically establish a valid user identity, acquire a JWT, or maintain an authenticated testing session.
+
+Protected API operations may therefore return authentication errors instead of exercising their full authenticated behavior.
+
+Detailed API specification design and authenticated security experiments are documented in OWASP ZAP and API Security.
+
+Technical reference: [ZAP API Scan](https://www.zaproxy.org/docs/docker/api-scan/). The official documentation confirms that `-S` disables the active scanning phase and `-I` suppresses warning-only failure statuses. 
 
 #### **4.6.6 Automated HIGH-severity security gate**
 
@@ -1492,54 +1534,103 @@ Severity classifications from different security tools are not necessarily direc
 
 #### **4.6.9 Security considerations**
 
-| Security mechanism          | Implementation                                      |
-| --------------------------- | --------------------------------------------------- |
-| Production data isolation   | Disposable SQLite database                          |
-| Credential isolation        | Randomly generated JWT secret                       |
-| Network isolation           | Dedicated Docker network and localhost port binding |
-| Application readiness       | Bounded HTTP health check                           |
-| Dynamic security assessment | OWASP ZAP baseline scan                             |
-| Evidence validation         | JSON report existence and structure checks          |
-| Automated enforcement       | HIGH-risk alert threshold                           |
-| Assessment traceability     | Retained HTML and JSON reports                      |
+| Security mechanism                          | Implementation                                      |
+| ------------------------------------------- | --------------------------------------------------- |
+| Production data isolation                   | Disposable SQLite database                          |
+| Credential isolation                        | Randomly generated JWT secret                       |
+| Network separation                          | Dedicated Docker network and localhost port binding |
+| Application readiness                       | Bounded HTTP health check                           |
+| API endpoint identification                 | OpenAPI 3.0.3 specification                         |
+| API specification integrity during scanning | Read-only file mount                                |
+| Dynamic security assessment                 | OpenAPI-driven passive ZAP assessment               |
+| Active attack prevention                    | ZAP `-S` option                                     |
+| Evidence validation                         | JSON report existence and structure checks          |
+| Automated enforcement                       | HIGH-risk alert threshold                           |
+| Assessment traceability                     | HTML and JSON reports retained for 14 days          |
+| Environment cleanup                         | Explicit container and network removal              |
 
-The temporary DAST environment allows automated application security testing without introducing risk to production application data or availability.
+**Environment cleanup**:
+
+The workflow now explicitly removes the temporary application container and associated Docker network.
+
+```yaml
+- name: Clean up DAST environment
+  if: always()
+  run: |
+    docker rm -f securenotes-dast 2>/dev/null || true
+    docker network rm dast-network 2>/dev/null || true
+```
+
+| Configuration       | Purpose                                                          |
+| ------------------- | ---------------------------------------------------------------- |
+| `if: always()`      | Attempts cleanup following successful or unsuccessful assessment |
+| `docker rm -f`      | Stops and removes the temporary application container            |
+| `docker network rm` | Removes the dedicated DAST network                               |
+| `2>/dev/null`       | Suppresses cleanup error output                                  |
+| `\|\| true`       | Prevents cleanup errors from independently failing the workflow  |
+
+Removing the application container also removes the disposable SQLite database stored in its writable container filesystem.
+
+The cleanup operation is best-effort rather than independently verified. Suppressed errors could conceal unsuccessful resource removal, although the GitHub-hosted runner provides an additional disposable execution boundary.
+
 
 #### **4.6.10 Limitations and residual risk**
 
-| Limitation                                | Implication                                                          |
-| ----------------------------------------- | -------------------------------------------------------------------- |
-| Baseline assessment                       | Limited to discovery and passive vulnerability analysis              |
-| No authenticated scanning                 | Protected API functionality is not comprehensively explored          |
-| OpenAPI specification not consumed        | Endpoint discovery does not benefit from the existing API definition |
-| SQLite test database                      | Does not reproduce PostgreSQL-specific behavior                      |
-| Development configuration                 | May differ from production security behavior                         |
-| Unpinned ZAP container                    | Scanner behavior may change between executions                       |
-| Permissive report directory               | `chmod 777` permits broad local filesystem access                    |
-| Nonblocking MEDIUM findings               | Potential security weaknesses may remain unresolved                  |
-| Limited report structure validation       | Does not establish complete scan or endpoint coverage                |
-| No explicit application container cleanup | Relies on disposal of the GitHub-hosted runner                       |
+| Limitation                             | Implication                                                                   |
+| -------------------------------------- | ----------------------------------------------------------------------------- |
+| Passive scanning only                  | Vulnerabilities requiring active attack payloads may remain undetected        |
+| No automated authenticated ZAP session | Protected application behavior is not comprehensively assessed                |
+| OpenAPI specification maintenance      | Specification may diverge from the actual application                         |
+| No automated OpenAPI validation        | Invalid API definitions may not be detected before scanning                   |
+| No measured operation coverage         | Importing eight operations does not establish successful testing of all eight |
+| SQLite test database                   | Does not reproduce PostgreSQL-specific behavior                               |
+| Development configuration              | May differ from production security behavior                                  |
+| Unpinned ZAP container                 | Scanner implementation may change between executions                          |
+| Permissive report directory            | `chmod 777` permits broad local filesystem access                             |
+| Nonblocking MEDIUM findings            | Identified weaknesses may not prevent artifact promotion                      |
+| Limited report structure validation    | Does not independently establish assessment completeness                      |
+| Best-effort cleanup                    | Cleanup failures are suppressed                                               |
+| Independent application construction   | Assessed image is not necessarily identical to the production artifact        |
 
-The DAST environment also does not use the same read-only filesystem and dropped-capability restrictions as the preceding hardened container smoke test.
+The DAST environment also does not enforce the same read-only filesystem and dropped-capability restrictions as the preceding hardened container smoke test.
 
-The different test environments serve different objectives, but their results should not be treated as identical production security assessments.
+These environments serve different assessment objectives and should not be treated as equivalent production security configurations. 
+
+**Proposed hardening improvements**:
+
+| Improvement                                     | Benefit                                           |
+| ----------------------------------------------- | ------------------------------------------------- |
+| Validate OpenAPI during CI                      | Detect invalid API definitions before scanning    |
+| Compare Flask routes against OpenAPI operations | Detect API specification drift                    |
+| Configure authenticated ZAP contexts            | Expand protected endpoint assessment              |
+| Validate alert array structure                  | Reduce potentially misleading passing results     |
+| Pin ZAP scanner image digest                    | Improve assessment reproducibility                |
+| Restrict report directory permissions           | Reduce unnecessary filesystem access              |
+| Verify environment cleanup                      | Establish successful resource removal             |
+| Measure API operation coverage                  | Establish which endpoints were actually exercised |
+
+These improvements should be included in the consolidated security remediation register.
 
 #### **4.6.11 Supporting security experiments**
 
-The automated baseline assessment is supplemented by additional testing documented in owasp-zap.md.
+The automated OpenAPI-driven passive assessment is supplemented by additional application security testing documented in OWASP ZAP and API Security.
 
-These experiments include:
+| Security behavior             | Automated ZAP   | Pytest regression | Production integration |
+| ----------------------------- | --------------- | ----------------- | ---------------------- |
+| HTTP security headers         | Yes             | Yes               | Yes                    |
+| Application availability      | Yes             | Yes               | Yes                    |
+| Missing JWT rejection         | Potential       | Yes               | Yes                    |
+| Malformed JWT rejection       | Limited         | Yes               | Yes                    |
+| Expired JWT rejection         | Limited         | Yes               | No                     |
+| Revoked JWT rejection         | Limited         | Yes               | Yes                    |
+| Cross-user resource ownership | Not established | Yes               | Yes                    |
+| Authenticated note lifecycle  | Not established | Yes               | Yes                    |
 
-- Authenticated API security testing.
-- Broken Object Level Authorization (BOLA) testing.
-- Cross-user resource access verification.
-- Missing, malformed, expired, and revoked JWT testing.
-- HTTP security header assessment.
-- Vulnerability remediation and subsequent verification.
+These mechanisms provide complementary assessment coverage.
 
-Several of these security behaviors are also validated through automated Pytest regression tests and production integration tests.
+The OpenAPI-driven ZAP assessment evaluates observable HTTP security characteristics, while targeted regression tests establish explicit expectations for authentication, authorization, and application behavior.
 
-Together, these mechanisms provide broader application security coverage than the automated ZAP baseline scan alone.
+A passing passive scan alone does not establish that the application is free of authentication or authorization vulnerabilities.
 
 #### **4.6.12 NIST SSDF alignment**
 
@@ -1552,6 +1643,17 @@ Together, these mechanisms provide broader application security coverage than th
 | RV.2     | Assess, prioritize, and remediate vulnerabilities      |
 
 These mappings demonstrate contributions toward SSDF practices rather than complete compliance.
+
+#### **4.6.13 Supporting Documents**
+
+**Run ZAP API passive scan**:
+
+<img src="../images/dast-run-scan-high-gate-clean-up.png" alt="Run ZAP API passive scan" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
+
+**Enforce ZAP HIGH severity gate**:
+
+<img src="../images/dast-enforce-zap-high-gate.png" alt="Enforce ZAP HIGH severity gate" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
+
 
 ### **4.7 Aggregate Security Gate (**`security-gate`**)**
 

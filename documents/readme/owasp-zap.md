@@ -69,6 +69,202 @@ An OpenAPI specification was created at `dast/openapi.yaml` to describe the Secu
 
 ![OpenAPI.yml](images/owasp-zap/openapi.yml.png)
 
+#### **3.1.1 Specification objective**
+
+The SecureNotes OpenAPI specification provides a machine-readable description of the REST API, including available operations, request schemas, authentication requirements, and expected responses.
+
+The specification serves as an API contract and provides structured input for automated dynamic application security testing.
+
+**Source:** `dast/openapi.yaml`
+
+```
+openapi: 3.0.3
+
+info:
+  title: SecureNotes API
+  version: 1.0.0
+  description: API security testing in an isolated Docker environment.
+
+servers:
+  - url: http://securenotes-dast:5000
+    description: Isolated DAST testing environment
+```
+
+The server definition intentionally targets the disposable testing environment rather than the production Lightsail endpoint.
+
+#### **3.1.2 Specification architecture**
+
+<img src="../images/dast-execution-architecture.png" alt="Dast Execution Architecture" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px">  
+
+
+| Specification component | Responsibility                       |
+| ----------------------- | ------------------------------------ |
+| `info`                  | API identification and version       |
+| `servers`               | Target execution environment         |
+| `tags`                  | Logical operation grouping           |
+| `paths`                 | Endpoint and HTTP method definitions |
+| `operationId`           | Unique operation identification      |
+| `requestBody`           | Expected request structure           |
+| `responses`             | Expected response behavior           |
+| `securitySchemes`       | Authentication mechanism             |
+| `schemas`               | Reusable data definitions            |
+| `parameters`            | Reusable request parameters          |
+
+#### **3.1.3 API operation inventory**
+
+The current specification defines eight operations across six endpoint paths.
+
+| Operation ID   | Method | Endpoint           | JWT required |
+| -------------- | ------ | ------------------ | ------------ |
+| `healthCheck`  | GET    | `/health`          | No           |
+| `registerUser` | POST   | `/register`        | No           |
+| `loginUser`    | POST   | `/login`           | No           |
+| `getNotes`     | GET    | `/notes`           | Yes          |
+| `createNote`   | POST   | `/notes`           | Yes          |
+| `updateNote`   | PUT    | `/notes/{note_id}` | Yes          |
+| `deleteNote`   | DELETE | `/notes/{note_id}` | Yes          |
+| `logoutUser`   | DELETE | `/logout`          | Yes          |
+
+
+#### **3.1.4 Reusable request and response schemas**
+
+The specification defines six reusable schemas.
+
+| Schema                | Purpose                               |
+| --------------------- | ------------------------------------- |
+| `RegistrationRequest` | New account registration              |
+| `LoginRequest`        | User authentication                   |
+| `TokenResponse`       | JWT access token response             |
+| `NoteRequest`         | Note creation and modification        |
+| `Note`                | Serialized note representation        |
+| `ErrorResponse`       | Structured application error response |
+
+Reusable schemas reduce duplication and improve consistency between related operations.
+
+For example, note creation and modification both reference the same request schema.
+
+```yaml
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        $ref: "#/components/schemas/NoteRequest"
+```
+
+The referenced schema establishes the expected note content requirements.
+
+```yaml
+NoteRequest:
+  type: object
+  required: [content]
+  properties:
+    content:
+      type: string
+      minLength: 1
+      maxLength: 5000
+      description: Note content must satisfy length requirements after trimming whitespace.
+      example: Disposable DAST test note
+```
+
+#### **3.1.5 Input validation requirements**
+
+| Input                 | Minimum       | Maximum          | Additional requirement          |
+| --------------------- | ------------- | ---------------- | ------------------------------- |
+| Registration username | 3 characters  | 80 characters    | Length evaluated after trimming |
+| Registration password | 12 characters | 128 characters   | Required string                 |
+| Note content          | 1 character   | 5,000 characters | Length evaluated after trimming |
+| Note identifier       | 1             | Not specified    | Integer path parameter          |
+
+These constraints provide a foundation for generating boundary-value security tests.
+
+For example:
+
+| Test input                              | Expected behavior                          |
+| --------------------------------------- | ------------------------------------------ |
+| Two-character registration username     | Reject                                     |
+| Three-character registration username   | Accept if other requirements are satisfied |
+| Eleven-character registration password  | Reject                                     |
+| Twelve-character registration password  | Accept if other requirements are satisfied |
+| Empty note content                      | Reject                                     |
+| Whitespace-only note content            | Reject                                     |
+| Note content exceeding 5,000 characters | Reject                                     |
+
+These are expected application behaviors derived from the documented requirements. They do not represent independently executed test results.
+
+OpenAPI schema declarations describe expected validation behavior. Flask must independently enforce those requirements during application execution.
+
+#### **3.1.6 JWT authentication declaration**
+
+The specification defines a reusable HTTP bearer authentication scheme.
+
+```yaml
+securitySchemes:
+  bearerAuth:
+    type: http
+    scheme: bearer
+    bearerFormat: JWT
+    description: JWT access token obtained through POST /login.
+```
+
+Protected operations reference this scheme:
+
+```yaml
+security:
+  - bearerAuth: []
+```
+
+The corresponding HTTP authentication header is:
+
+```yaml
+Authorization: Bearer <access_token>
+```
+
+The intended authentication sequence is:
+<img src="../images/3.1.6-jwt-authentication-declaration.png" alt="JWT Authentication" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px">  
+
+The OpenAPI declaration identifies the authentication mechanism but does not itself establish an authenticated ZAP session.
+
+Authentication acquisition, token extraction, session maintenance, and token revocation testing require additional testing configuration or targeted regression tests.
+
+#### **3.1.7 Reusable security responses**
+
+The specification defines five reusable response components.
+
+| Response component  | HTTP status | Security significance                             |
+| ------------------- | ----------- | ------------------------------------------------- |
+| `InvalidInput`      | 400         | Invalid JSON or input validation failure          |
+| `Unauthorized`      | 401         | Missing, expired, or revoked authentication token |
+| `InvalidToken`      | 422         | Invalid JWT                                       |
+| `NoteNotFound`      | 404         | Missing or unauthorized note                      |
+| `RateLimitExceeded` | 429         | Request rate enforcement                          |
+
+The `Unauthorized` response includes examples distinguishing different JWT failure conditions.
+
+| Condition   | Error identifier          |
+| ----------- | ------------------------- |
+| Missing JWT | `authentication_required` |
+| Expired JWT | `token_expired`           |
+| Revoked JWT | `token_revoked`           |
+
+This supports consistent error handling and explicit security regression assertions.
+
+Returning HTTP 404 for unauthorized note access also avoids explicitly confirming whether another user's requested note exists.
+
+#### **3.1.8 Specification-driven assessment limitations**
+
+| Limitation                        | Implication                                                        |
+| --------------------------------- | ------------------------------------------------------------------ |
+| Manually maintained specification | API implementation and documentation may diverge                   |
+| Authentication declaration only   | Does not automatically authenticate ZAP                            |
+| Documented input constraints      | Does not guarantee server-side validation                          |
+| Documented response schemas       | Does not guarantee actual response conformance                     |
+| No automated route comparison     | Undocumented operations may be omitted from assessment             |
+| No explicit coverage measurement  | Specification import does not guarantee complete operation testing |
+| Ownership requirements            | Require additional cross-user authorization tests                  |
+
+The OpenAPI specification supports security testing by describing the intended application interface. It is not independently a security enforcement mechanism.
+
 ### 3.2 Scan Execution
 
 Run the initial local API scan:
@@ -193,7 +389,7 @@ Saved reports:
 
 ### 4.1 GitHub Actions DAST Workflow
 
-DAST was originally ran separately but is now considered a vital step in the `security.yml` workflow.  The DAST job is dependent on the successfulful run of a job called container-check, which is responsible for building an image of the SecureNotes repository code to run a smoketest and Trivy.  As a result, these jobs have already ran as a requirement to container-check: pytest, semgrep, sca (SBOM), and ica-policy (Checkov and OPA).  DAST is the final scan ran before the 6 test security gate is finished. It will be called everytime the `security-gate` job is listed: for main branch protection and as defined at the top of `.github/workflows/security.yml`
+DAST was originally ran separately but is now considered a vital step in the `security.yml` workflow.  The DAST job is dependent on the successfulful run of a job called container-check, which is responsible for building an image of the SecureNotes repository code to run a smoketest and Trivy.  As a result, these jobs have already ran as a requirement to container-check: pytest, semgrep, sca (SBOM), and iac-policy (Checkov and OPA).  DAST is the final scan ran before the 6 test security gate is finished. It will be called everytime the `security-gate` job is listed: for main branch protection and as defined at the top of `.github/workflows/security.yml`
 
 ![Security.yml workflow](images/owasp-zap/github-workflow-security.yml.png)
 
@@ -207,7 +403,7 @@ This implements a fail-closed policy for HIGH-risk DAST findings while allowing 
 
 ### 4.2 Automated ZAP Execution
 
-DAST is integrated into the SecureNotes CI/CD pipeline through the `.github/workflows/dast.yml` GitHub Actions workflow.
+DAST is integrated into the SecureNotes CI/CD pipeline through the `.github/workflows/security.yml` GitHub Actions workflow.
 
 ![GitHub Workflow DAST Job](images/owasp-zap/gtihub-worfklow-dast.png)
 
@@ -219,8 +415,9 @@ The automated process:
 
 - Initializes the database and checks the /health endpoint to verify application availability.
 
-- Executes an OWASP ZAP baseline scan against http://securenotes-dast:5000.
+- Executes an OWASP ZAP OpenAPI-driven passive assessment against http://securenotes-dast:5000.
   - Currently, the `I` flag allow ZAP to ignore warnings and does not report them as errors 
+  - Uses custom configurations and settings by importing `dast/openapi.yaml`  
 
 - Generates an HTML and JSON security assessment report.
 
@@ -228,7 +425,7 @@ The automated process:
 
 - Uploads the two reports as a GitHub Actions artifacts.  They are kept in GitHub for 14 days.
 
-The GitHub Actions workflow uses `zap-baseline.py` for passive analysis; it does not reproduce the locally executed `zap-api-scan.py` active API tests. The `dast` job is configured as a required check for merges into `main`. JWT-authenticated API scanning was performed separately in the local testing environment.
+The GitHub Actions workflow uses `zap-api-scan.py` for passive analysis; it does not reproduce the locally executed `zap-api-scan.py` active API tests. The `dast` job is configured as a required check for merges into `main`. JWT-authenticated API scanning was performed separately in the local testing environment.
 
 ### 4.3 Report Generation and Artifact Retention
 
@@ -236,7 +433,7 @@ ZAP generates HTML and JSON reports describing identified alerts, affected endpo
 
 The GitHub workflow generates `zap-report.html` and `zap-report.json`.  It uploads these as artifacts using the GitHub supplied Action `actions/upload-artifact` when the workflow completes along with theh SBOM report and Trivy Vulnerability report.
 
-The artifact-upload step uses `if: always()` so GitHub attempts to save the report even when an earlier step fails. The configured retention period is 14 days, and a missing report generates an upload warning.
+The artifact-upload step uses `if: always()` so GitHub attempts to save the report even when an earlier step fails. The configured retention period is 14 days, and a missing report generates an error.
 
 See documents located under `dast/`:
 |Time|HTML|JSON|
@@ -253,26 +450,27 @@ The generated ZAP HTML files are excluded from Semgrep through `.semgrepignore`.
 
 The SecureNotes CI/CD pipeline uses OWASP ZAP to perform automated dynamic security testing against a running instance of the application. A severity-based security gate was designed to prevent pull requests containing HIGH-risk findings from being merged into the protected main branch.
 
-The ZAP baseline scan generates both HTML and JSON reports. The -I option prevents warning-level alerts from automatically failing the scan. Instead, a separate enforcement step evaluates the JSON report using jq.
+The ZAP OpenAPI-driven passive assessment generates both HTML and JSON reports. The -I option prevents warning-level alerts from automatically failing the scan. Instead, a separate enforcement step evaluates the JSON report using jq.
 
 ZAP categorizes alert severity using the riskcode field:
 
-|Exit Code|Meaning|
-|--|--|
-|0|Informational|Pass
-|1|Low|Pass
-|2|Medium|Pass
-|3|High|Fail
+| ZAP alert risk code | Severity      | Custom security gate |
+| ------------------- | ------------- | -------------------- |
+| 0                   | Informational | Pass                 |
+| 1                   | Low           | Pass                 |
+| 2                   | Medium        | Pass                 |
+| 3                   | High          | Fail                 |
+
 
 The enforcement step counts findings with a riskcode of 3 or greater. If at least one HIGH-risk finding exists, the step exits with status code 1, causing the dast job to fail. Missing, empty, or structurally invalid reports must also cause validation to fail.
 
 Informational, LOW, and MEDIUM findings remain available for review but do not automatically block a merge under the project's current risk policy.
 
-### 4.5 Limitations 
+### 4.5 Limitations  
 
-The automated GitHub Actions scan uses ZAP's baseline scanning capability, which primarily performs passive analysis. It does not replace the locally performed active API tests, authenticated testing, or BOLA regression tests.
+The current automated DAST workflow uses OpenAPI-driven passive security assessment. Active API testing and authenticated security experiments are performed separately.
 
-A passing security gate indicates that no HIGH-risk findings were reported by the configured baseline scan. It does not establish that the application contains no vulnerabilities.
+Detailed workflow configuration, severity enforcement, artifact retention, and environment cleanup are documented in [Security Validation Workflow](../workflows/01-security.md), Section 4.6.
 
 ## 5. Vulnerability Identification and Triage
 
