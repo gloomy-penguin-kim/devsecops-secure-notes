@@ -1346,7 +1346,7 @@ This maintains consistency with the credential-handling controls implemented in 
 | Trusted workflow compromise                   | Malicious artifacts produced by an authorized compromised workflow could satisfy identity requirements |
 | No production admission controller            | External deployments may bypass pipeline verification                                                  |
 
-### **An interesting discovery for the hardening pass**
+#### **An interesting discovery for the hardening pass**
 
 While checking the GitHub CLI documentation for this section, I also found a security advisory published on September 30, 2026.
 
@@ -1768,7 +1768,7 @@ The digest-based reference is generated and retained for artifact traceability.
 
 The workflow generates a structured publication summary associating the verified source artifact with its destination references.
 
-### **AWS ECR Publication**
+#### **AWS ECR Publication**
 
 <img src="../images/5.4.12-aws-ecr-publication.png" alt="Container.yml workflow - publish-ecr - AWS ECR Publication" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
@@ -1950,30 +1950,44 @@ It interacts with SecureNotes through the same public API exposed to application
           python-version: '3.13'
 
       - name: Install integration test dependencies
-        run: python -m pip install pytest requests
+        run: python -m pip install -r requirements-integration.txt
+```
+The integration testing dependencies are maintained separately from the application and development dependencies.
+
+**Source:** `requirements-integration.txt`
+
+```
+pytest==9.2.0
+requests==2.34.2
 ```
 
-Unlike the earlier Python regression testing job, production integration testing does not install the complete SecureNotes application dependency set.
+| Dependency | Version | Responsibility                           |
+| ---------- | ------- | ---------------------------------------- |
+| Pytest     | 9.2.0   | Test execution, assertions and reporting |
+| Requests   | 2.34.2  | HTTP communication with the deployed API |
 
-Only the external testing dependencies are required.
-
-| Dependency | Responsibility                                  |
-| ---------- | ----------------------------------------------- |
-| Pytest     | Test execution, assertions and result reporting |
-| Requests   | HTTP communication with the production API      |
-
-The `persist-credentials: false` configuration prevents checkout authentication credentials from remaining in the local Git configuration.
+Explicit version pinning improves the reproducibility of the integration testing environment, although transitive dependencies are not completely locked.
 
 ### **5.6.4 Production test execution**
 
 ```yaml
-      - name: Run production integration tests
-        env:
-          SECURENOTES_BASE_URL: https://securenotes-api.xb8nptj5vmv90.us-east-1.cs.amazonlightsail.com
-          INTEGRATION_OWNER_PASSWORD: ${{ secrets.INTEGRATION_OWNER_PASSWORD }}
-          INTEGRATION_OTHER_PASSWORD: ${{ secrets.INTEGRATION_OTHER_PASSWORD }}
-        run: |
-          python -m pytest integration/ -v
+- name: Run production integration tests
+  env:
+    SECURENOTES_BASE_URL: https://securenotes-api.xb8nptj5vmv90.us-east-1.cs.amazonlightsail.com
+    INTEGRATION_OWNER_PASSWORD: ${{ secrets.INTEGRATION_OWNER_PASSWORD }}
+    INTEGRATION_OTHER_PASSWORD: ${{ secrets.INTEGRATION_OTHER_PASSWORD }}
+  run: |
+    python -m pytest integration/ -v \
+      --junitxml=integration-results.xml
+
+- name: Upload integration test results
+  if: always()
+  uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+  with:
+    name: production-integration-results
+    path: integration-results.xml
+    retention-days: 30
+    if-no-files-found: warn
 ```
 
 The test suite receives the production application URL through an environment variable rather than embedding the deployment address within individual test functions.
@@ -1985,6 +1999,19 @@ integration/conftest.py
 integration/test_life_api.py
 ```
 
+#### **Structured test evidence**
+
+| Configuration             | Purpose                                                                |
+| ------------------------- | ---------------------------------------------------------------------- |
+| `integration/`            | Restricts execution to integration tests                               |
+| `-v`                      | Provides verbose test output                                           |
+| `--junitxml`              | Generates machine-readable test results                                |
+| `if: always()`            | Attempts to preserve successful and unsuccessful results               |
+| `retention-days: 30`      | Establishes explicit evidence retention                                |
+| `if-no-files-found: warn` | Reports missing evidence without independently failing the upload step |
+
+JUnit XML supports automated analysis of test outcomes, execution durations, assertion failures, and test errors.
+
 ### **5.6.5 Production testing architecture**
 
 <img src="../images/5.6.5-testing-architecture.svg" alt="Container.yml workflow - integration tests - testing arch" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
@@ -1993,7 +2020,7 @@ The integration test client interacts only with the public application API. Data
 
 This architecture provides black-box testing of the deployed application without granting the test process direct access to its underlying infrastructure.
 
-### **5.6.6 Test fixtures and temporary account creation**
+### **5.6.6 Test fixtures and persistent test identities**
 
 The integration suite uses Pytest fixtures to establish reusable HTTP communication and authenticated test identities.
 
@@ -2096,7 +2123,6 @@ def get_authenticated_user(login):
     return authenticate
 ```
 
-
 | Mechanism                   | Security benefit                                       |
 | --------------------------- | ------------------------------------------------------ |
 | `os.env("INTEGRATION_OWNER_PASSWORD")`               | Owner Account Password    |
@@ -2109,7 +2135,63 @@ def get_authenticated_user(login):
 
 The temporary account creation mechanism also verifies registration and authentication as prerequisites for subsequent security testing.
 
-### **5.6.7 Integration test inventory**
+
+#### **Required environment configuration**
+
+```python
+@pytest.fixture(scope="module")
+def base_url():
+    url = os.getenv("SECURENOTES_BASE_URL")
+
+    if not url:
+        pytest.fail("SECURENOTES_BASE_URL not configured")
+
+    return url.rstrip("/")
+```
+
+The integration suite explicitly fails when its target application URL is unavailable.
+
+This prevents a misconfigured testing environment from being incorrectly interpreted as successful application verification.
+
+#### **Persistent test identities**
+
+```yaml
+@pytest.fixture
+def owner(get_authenticated_user):
+    return get_authenticated_user("owner")
+
+
+@pytest.fixture
+def other(get_authenticated_user):
+    return get_authenticated_user("other")
+```
+
+The owner and other fixtures establish two independent application identities.
+
+Both fixtures use Pytest's default function scope, allowing each test requiring an authenticated identity to obtain its own JWT.
+
+This is particularly important because the logout regression test intentionally revokes its authentication token.
+
+#### **Fixture dependency architecture**
+
+<img src="../images/5.6.6-fixture-dependency-architecture.png" alt="Dast Execution Architecture" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px">  
+
+| Fixture                  | Responsibility                      |
+| ------------------------ | ----------------------------------- |
+| `base_url`               | Required application target         |
+| `api`                    | Centralized HTTP communication      |
+| `login`                  | JWT acquisition                     |
+| `get_authenticated_user` | Persistent account selection        |
+| `owner`                  | Authorized resource owner           |
+| `other`                  | Independent authenticated identity  |
+| `owned_note`             | Temporary note creation and cleanup |
+| `make_user`              | Optional dynamic account creation   |
+
+The `make_user` fixture remains available for future registration testing, but none of the six current integration tests invokes it.
+
+Therefore, routine integration test execution no longer creates new persistent user accounts.
+
+## **5.6.7 Integration test inventory**
 
 The current integration suite contains six test functions.
 
@@ -2142,7 +2224,29 @@ Although the suite contains six test functions, several functions perform multip
 
 These assertions establish the expected production API security contract.
 
-### **5.6.8 Broken Object Level Authorization verification**
+#### **HTTP security header verification**
+
+```python
+def test_security_headers_on_health(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
+    assert "no-store" in response.headers["Cache-Control"]
+
+```
+
+| Header                         | Expected value      | Security objective                          |
+| ------------------------------ | ------------------- | ------------------------------------------- |
+| `X-Content-Type-Options`       | `nosniff`           | Prevent MIME type sniffing                  |
+| `Cross-Origin-Resource-Policy` | `same-origin`       | Restrict certain cross-origin resource uses |
+| `Cache-Control`                | Contains `no-store` | Instruct caches not to retain responses     |
+
+The cache control assertion extends production regression coverage following the identification of cache-related observations during dynamic application security testing.
+
+Also remove the registration assertion from the table of expected security responses. Registration is no longer exercised by the current production integration suite.
+
+## **5.6.8 Broken Object Level Authorization verification**
 
 The note lifecycle test evaluates resource ownership using two independently authenticated user identities.
 
@@ -2153,7 +2257,7 @@ Expected authorization behavior verified by the production integration test.
 
 The test performs the following sequence:
 
-1. Register and authenticate two independent users.
+1. Authenticate two dedicated integration test accounts representing the resource owner and an independent user.
 2. Create a note belonging to the first user.
 3. Verify that the owner can retrieve and modify the note.
 4. Verify that the second user cannot discover the note through the collection endpoint.
@@ -2169,21 +2273,19 @@ This distinction is important because an error response alone does not establish
 ### **5.6.9 JWT revocation verification**
 
 ```python
-def test_logout_revokes_token(api, get_authenticted_user): 
-    headers = get_authenticted_user("integration_owner")
-
-    response = api("GET", "/notes", headers=headers)
+def test_logout_revokes_token(api, owner):
+    response = api("GET", "/notes", headers=owner)
     assert response.status_code == 200
 
-    response = api("DELETE", "/logout", headers=headers)
+    response = api("DELETE", "/logout", headers=owner)
     assert response.status_code == 200
 
-    response = api("GET", "/notes", headers=headers)
+    response = api("GET", "/notes", headers=owner)
     assert response.status_code == 401
     assert response.json()["error"] == "token_revoked"
 ```
 
-The test verifies that a previously valid JWT becomes unusable following successful logout.
+The function-scoped owner fixture ensures that the JWT revoked during this test is not deliberately reused by subsequent integration tests.
 
 <img src="../images/5.6.8-BOLA2.png" alt="Container.yml workflow - integration tests - BOLA 2" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
@@ -2191,38 +2293,85 @@ This evaluates the deployed application-level token revocation mechanism rather 
 
 ### **5.6.10 Production test data management**
 
-The note lifecycle test uses a `finally` block to attempt deletion of the temporary note even when a preceding assertion fails.
+The integration suite separates temporary test data management from application behavior assertions through a dedicated Pytest fixture.
 
 ```python
-finally:    
-  # Clean up the test data.    
-  response = api("DELETE", path, headers=owner)
 
-assert response.status_code == 204
+@pytest.fixture
+def owned_note(api, owner):
+    response = api(
+        "POST",
+        "/notes",
+        headers=owner,
+        json={"content": "AWS integration test"}
+    )
+
+    assert response.status_code == 201
+
+    note_id = response.json()["id"]
+
+    yield note_id
+
+    response = api(
+        "DELETE",
+        f"/notes/{note_id}",
+        headers=owner
+    )
+
+    assert response.status_code in (204,404)
+
+    response = api("GET", "/notes", headers=owner)
+
+    assert response.status_code == 200
+    assert all(
+        note["id"] != note_id
+        for note in response.json()
+    )
 ```
 
 This reduces the accumulation of temporary note records within the production database.
 
-However, the application does not currently expose a user deletion endpoint.
+**Fixture Lifecycle**
 
-| Test data               | Lifecycle                                     |
-| ----------------------- | --------------------------------------------- |
-| Temporary user accounts | Remain in the database                        |
-| Temporary passwords     | Generated during execution                    |
-| Test notes              | Cleanup attempted following creation          |
-| Authentication tokens   | Expire according to application configuration |
-| Revoked token records   | Subject to the database cleanup mechanism     |
+<img src="../images/5.6.10-fixture-lifecycle.png" alt="Fixture Lifecycle" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px">  
 
-A normal complete integration test execution uses two persistent testing user accounts.
+The fixture uses `yield` to separate resource creation from teardown.
 
-Because the tests operate against production, they should minimize persistent test data and avoid modifying resources belonging to actual application users.
+Once the fixture successfully reaches its `yield` statement, Pytest attempts the teardown operations even if the consuming test fails an assertion.
+
+#### **Cleanup response interpretation**
+
+| HTTP response  | Interpretation                      | Cleanup behavior |
+| -------------- | ----------------------------------- | ---------------- |
+| 204            | Note successfully deleted           | Verify absence   |
+| 404            | Note already absent or inaccessible | Verify absence   |
+| Other response | Unexpected cleanup result           | Fail teardown    |
+
+HTTP 404 is acceptable because the note lifecycle test may have already deleted the resource.
+
+The subsequent collection request verifies that the note is no longer visible to its owner.
+
+#### **Test data lifecycle**
+
+| Test data                       | Lifecycle                                                    |
+| ------------------------------- | ------------------------------------------------------------ |
+| Owner account                   | Persistent dedicated account                                 |
+| Other account                   | Persistent dedicated account                                 |
+| Account passwords               | Stored externally and supplied through environment variables |
+| JWT access tokens               | Acquired through the normal login endpoint                   |
+| Temporary notes                 | Created and cleaned up through fixtures                      |
+| Revoked token records           | Removed by scheduled database maintenance once eligible      |
+| Dynamically registered accounts | Optional fixture only; not used during routine testing       |
+
+Fixture teardown cannot guarantee cleanup following abrupt runner termination, network interruption, or failure before the fixture reaches `yield`.
 
 ### **5.6.11 Integration testing as a deployment gate**
 
 Pytest communicates the overall test execution result through its process exit status.
 
 ```python
-python -m pytest integration/ -v
+python -m pytest integration/ -v \
+  --junitxml=integration-results.xml
 ```
 
 | Integration test outcome                                     | Deployment workflow behavior                       |
@@ -2241,7 +2390,7 @@ Consequently, recovery mechanisms are required to address failures detected at t
 
 ### **5.6.12 Comparison of application testing environments**
 
-| Characteristic                  | Pytest regression         | ZAP baseline         | Production integration |
+| Characteristic                  | Pytest regression         | ZAP OpenAPI passive assessment     | Production integration |
 | ------------------------------- | ------------------------- | -------------------- | ---------------------- |
 | Workflow                        | `security.yml`            | `security.yml`       | `container.yml`        |
 | Environment                     | Isolated test environment | Disposable container | Production             |
@@ -2257,38 +2406,52 @@ These testing methodologies provide complementary security coverage throughout t
 
 ### **5.6.13 Security considerations**
 
-| Security mechanism           | Implementation                                    |
-| ---------------------------- | ------------------------------------------------- |
-| Least privilege              | Read-only repository permissions                  |
-| Credential isolation         | No AWS or direct database credentials             |
-| Secure temporary credentials | Python `secrets` module                           |
-| Test identity isolation      | Randomized usernames                              |
-| Authentication verification  | Missing and malformed token assertions            |
-| Authorization verification   | Cross-user resource ownership testing             |
-| Session invalidation         | JWT revocation testing                            |
-| Data integrity verification  | Verification following unauthorized modifications |
-| Production availability      | Public health endpoint assessment                 |
-| Test data cleanup            | Python `finally` block                            |
-| Bounded execution            | Request and job timeouts                          |
-| Automated recovery           | Integration failure consumed by rollback job      |
+| Security mechanism                 | Implementation                                          |
+| ---------------------------------- | ------------------------------------------------------- |
+| Least privilege                    | Read-only repository permissions                        |
+| Credential isolation               | No AWS or direct database credentials                   |
+| Password management                | GitHub Actions secrets                                  |
+| Test identity isolation            | Dedicated owner and other accounts                      |
+| JWT lifecycle isolation            | Function-scoped authentication fixtures                 |
+| Required environment configuration | Explicit failure when required configuration is missing |
+| Dependency reproducibility         | Pinned direct integration dependencies                  |
+| Authentication verification        | Missing and malformed JWT assertions                    |
+| Authorization verification         | Cross-user resource ownership testing                   |
+| Session invalidation               | JWT revocation testing                                  |
+| HTTP response security             | Three security header assertions                        |
+| Data integrity verification        | State verification following unauthorized requests      |
+| Production availability            | Public health endpoint assessment                       |
+| Test data cleanup                  | Pytest yield fixture                                    |
+| Cleanup verification               | Independent note absence assertion                      |
+| Bounded execution                  | Request and job timeouts                                |
+| Structured evidence                | JUnit XML artifact                                      |
+| Automated recovery                 | Integration failure evaluated by rollback job           |
 
 ### **5.6.14 Limitations and residual risk**
+We can remove several previous limitations because they have already been addressed.
 
-| Limitation                            | Implication                                                                                    |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Persistent temporary accounts         | Integration test users accumulate in production                                                |
-| Production database modifications     | Tests create actual application records                                                        |
-| Cleanup failure                       | Temporary notes may remain after interruption or unsuccessful deletion                         |
-| Rate limiting                         | Repeated test executions may encounter HTTP 429 responses                                      |
-| Unpinned testing dependencies         | Pytest and Requests versions may change                                                        |
-| Unused password secrets               | Unnecessary credentials are exposed to the testing process                                     |
-| Missing URL causes test skips         | A misconfigured test environment could return a successful exit status without executing tests |
-| No dedicated test result artifact     | Results are primarily retained through workflow logs                                           |
-| Limited production test coverage      | Does not evaluate every application feature or attack scenario                                 |
-| No explicit release identity endpoint | Tests do not independently establish the exact image digest serving HTTP requests              |
+| Limitation                               | Implication                                                                      |
+| ---------------------------------------- | -------------------------------------------------------------------------------- |
+| Persistent test account credentials      | Password rotation and account maintenance remain necessary                       |
+| Production database modifications        | Tests operate on actual application records                                      |
+| Interrupted cleanup                      | Temporary notes may remain after unexpected termination                          |
+| Rate limiting                            | Repeated executions may encounter HTTP 429 responses                             |
+| Unpinned transitive dependencies         | Complete testing environment reproducibility is not guaranteed                   |
+| No registration regression in production | Account creation is not exercised by the current suite                           |
+| Missing artifact warning                 | Evidence availability is not independently enforced                              |
+| Limited integration coverage             | Does not evaluate every application feature or attack scenario                   |
+| No runtime release identity              | Tests do not independently establish the image digest serving requests           |
+| Historical release compatibility         | Current regression assertions may not be supported by previously deployed images |
 
-There are several inexpensive improvements here that should added to the hardening backlog.
+#### **Recovery testing compatibility**
 
+The recovery verification job executes the integration tests from the current source revision against the restored application image.
+
+Consequently, a newly introduced test requirement may not be satisfied by an older release even when that release is functioning according to its original requirements.
+
+For example, restoring an image constructed before the addition of `Cache-Control: no-store` could cause the current security header test to fail.
+
+This is an important distinction between application recovery and compatibility with current security acceptance criteria.
 
 ### **5.6.15 NIST SSDF alignment**
 
@@ -2309,9 +2472,16 @@ Successful production integration testing demonstrating application availability
 <img src="../images/5.6.16-successful-tests-cloud.png" alt="Container.yml workflow - integration tests - sucesss" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
 **Local testing:**
-
-![Local Integration Testing](../images/5.6.16-successful-tests.png)
  
+<img src="../images/5.6.16-successful-tests.png" alt="Container.yml workflow - integration tests - Local Integration Testing" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
+ 
+**GitHub Artifacts for Production Integration Results**:
+
+<img src="../images/5.6.15-prod-integration-results.png" alt="Container.yml workflow - integration tests - Artifacts" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
+ 
+**Production Integration Results: formatted XML**:
+
+<img src="../images/5.6.16-integration-results-xml.png" alt="Container.yml workflow - integration tests - Artifact Results XML" style="background-color: #ffffff; padding: 10px; border-radius: 6px; width:600px"> 
 
 
 ## **5.7 Automated Deployment Recovery (**`rollback-lightsail`**)**

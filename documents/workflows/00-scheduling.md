@@ -34,6 +34,8 @@ Scheduled operations are independently configured. The chronological ordering do
 
 ### **3.1 Neon JWT revocation cleanup**
 
+**Source:** [jwtcleanup.ts](../../scripts/neon-trigger/jwtcleanup.ts)
+
 The scheduled `jwtcleanup` function removes obsolete JWT revocation records from the Neon PostgreSQL database.
 
 According to the existing implementation documentation, records become eligible for deletion when their original token expiration is at least one week in the past.

@@ -2,6 +2,8 @@
 
 ## Purpose
 
+**Source:** [jwtcleanup.ts](../../scripts/neon-trigger/jwtcleanup.ts)
+
 SecureNotes uses short-lived JWT access tokens and stores the `jti` of revoked tokens in PostgreSQL. Once a token has expired, its revocation entry is no longer required because expiration is independently enforced by Flask-JWT-Extended. A weekly scheduled Neon Function removes these obsolete entries without relying on a running Flask container or Windows Task Scheduler.
 
 The Neon PostgreSQL database currently consists of three tables.  The table `public.revoked_tokens` is created by the `init-db` script, ran by a manual docker command on a running container.  The API then connects to Neon and ensures the database is setup correctly. The script takes advantage of the features provided by SQLAcadamy's ORM to create tables based on class definitions written in Python.  It has a primary key and column with a default timestamp.  
