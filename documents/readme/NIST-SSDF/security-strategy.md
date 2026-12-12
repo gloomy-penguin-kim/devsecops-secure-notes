@@ -14,25 +14,41 @@ The repository maintainer owns application security requirements, code changes, 
 
 ## Development and test separation
 
-- Feature-branch pushes: run Python/pytest and Semgrep for early feedback.
-- Pull requests targeting `main`: run all security jobs; aggregate `security-gate` must pass before merging.
-- Post-merge `main`: the separate release workflow may build, scan, sign, attest, verify, and publish a container image to GHCR/ECR.
-- PR validation uses read-only repository permissions and must not receive AWS production credentials.
-- Smoke tests and baseline DAST use isolated test credentials and SQLite rather than Neon production data.
-- Publishing to ECR is **not** itself proof that ECS deployed or is serving the new image; an ECS rollout and rollback plan would be separate work.
+| Execution event                            | Security activity                                                                 |
+| ------------------------------------------ | --------------------------------------------------------------------------------- |
+| Ordinary feature branch push               | Pytest and Semgrep                                                                |
+| Pull request targeting `main`              | Complete security validation and aggregate gate                                   |
+| Manual security workflow execution         | Complete security validation                                                      |
+| Scheduled security workflow execution      | Weekly security reassessment                                                      |
+| Push to `main`                             | Container assessment, signing, verification, publication and Lightsail deployment |
+| Successful production deployment           | Production integration testing                                                    |
+| Eligible deployment or integration failure | Automated rollback                                                                |
+| Successful rollback                        | Recovery integration testing                                                      |
+| Scheduled authenticated Terraform workflow | AWS identity establishment and infrastructure policy assessment                   |
+| Scheduled Neon trigger                     | Eligible revoked JWT record cleanup                                               |
 
 ## Current checks and their blocking criteria
 
-| Check | Blocking policy implemented in workflow | Important limitation |
-|---|---|---|
-| pytest | Any failing test fails job. | Does not cover untested or production-only paths. |
-| Semgrep | `--error` fails on configured scan findings. | Static rules do not catch every vulnerability. |
-| Trivy repository SCA | Critical dependency findings fail scan. | High findings in this step are not necessarily blocking. |
-| Terraform + Checkov + OPA | Invalid configuration, failed checks, or policy violations fail job. | Mock-plan validation is not proof of a successful AWS deployment. |
-| Hadolint + Docker smoke test | Lint/build/health failures stop container check. | Health endpoint does not exercise auth or database persistence. |
-| Trivy container | Fixable HIGH/CRITICAL findings fail scan (`--ignore-unfixed --exit-code 1`). | Unfixed or lower-severity findings may remain and require triage. |
-| ZAP baseline | Job fails according to the configured ZAP exit policy. | `-I` ignores warning-level alert exit status; baseline scan is not a full authenticated penetration test. |
-| `security-gate` | Requires all six preceding job results to equal `success` on PRs. | Branch ruleset must explicitly require this check. |
+| Security control           | Blocking condition                                          |
+| -------------------------- | ----------------------------------------------------------- |
+| Pytest                     | Test failure                                                |
+| Semgrep                    | Findings under `--error`                                    |
+| Trivy SCA                  | CRITICAL dependency vulnerabilities                         |
+| Terraform                  | Invalid configuration or unsuccessful planning              |
+| Checkov                    | Noncompliance without configured exceptions                 |
+| OPA                        | Policy violations                                           |
+| Hadolint                   | Dockerfile linting failure                                  |
+| Container smoke test       | Startup or health verification failure                      |
+| Trivy container assessment | Fixable HIGH or CRITICAL vulnerabilities                    |
+| OWASP ZAP                  | HIGH-risk alerts or required scan/report validation failure |
+| Aggregate security gate    | Any required assessment job not successful                  |
+| Cosign                     | Signature verification failure                              |
+| Provenance                 | Attestation verification failure                            |
+| Registry publication       | Publication or image identity validation failure            |
+| Lightsail deployment       | Deployment activation or health verification failure        |
+| Production integration     | Regression test failure                                     |
+| Recovery verification      | Restored application fails required checks                  |
+
 
 ## Risk acceptance and exceptions
 
@@ -51,4 +67,4 @@ Record at least: number of unresolved HIGH/CRITICAL vulnerabilities (separate fi
 
 ## Boundaries and residual risk
 
-In-memory rate-limit storage is not adequate evidence of enforcement across multiple workers or replicas. Neon backup restoration, production alert routing, verified runtime secret rotation, actual ECS service deployment and rollback, and a full authenticated DAST run in CI remain outside demonstrated coverage until evidence is added.
+In-memory rate-limit storage is not adequate evidence of enforcement across multiple workers or replicas. Neon backup restoration, production alert routing, verified runtime secret rotation, actual AWS Lightsail Container service deployment and rollback, and a full authenticated DAST run in CI remain outside demonstrated coverage until evidence is added.
