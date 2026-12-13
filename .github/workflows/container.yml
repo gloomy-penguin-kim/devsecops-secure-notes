@@ -282,11 +282,13 @@ jobs:
         run: cosign sign --yes "$IMAGE_REF"
 
       - name: Attest build provenance
+        id: provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
         with:
           subject-name: ${{ needs.build-scan-publish.outputs.image-repo }}
           subject-digest: ${{ needs.build-scan-publish.outputs.digest }}
           push-to-registry: true
+          show-summary: false
 
       - name: Download image SBOM
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 
@@ -294,12 +296,32 @@ jobs:
           name: image-sbom
 
       - name: Attest image SBOM
-        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e
+        id: sbom
+        uses: actions/attest@59d89421af93a897026c735860bf21b6eb4f7b26
         with:
           subject-name: ${{ needs.build-scan-publish.outputs.image-repo }}
           subject-digest: ${{ needs.build-scan-publish.outputs.digest }}
           sbom-path: image-sbom.cdx.json
-          push-to-registry: true          
+          push-to-registry: true    
+          show-summary: false
+
+      - name: Publish attestation summary
+        env:
+          IMAGE_REF: ${{ needs.build-scan-publish.outputs.image-repo }}@${{ needs.build-scan-publish.outputs.digest }}
+          PROV_URL: ${{ steps.provenance.outputs.attestation-url }}
+          SBOM_URL: ${{ steps.sbom.outputs.attestation-url }}
+        run: |
+          {
+            echo "### Release attestations"
+            echo ""
+            echo "Subject: \`${IMAGE_REF}\`"
+            echo ""
+            echo "| Attestation | Predicate | Record |"
+            echo "|---|---|---|"
+            echo "| Cosign signature | keyless (Fulcio/Rekor) | logged to Rekor |"
+            echo "| Build provenance | SLSA provenance v1 | [view](${PROV_URL}) |"
+            echo "| Image SBOM | CycloneDX | [view](${SBOM_URL}) |"
+          } >> "$GITHUB_STEP_SUMMARY"          
 
       - name: Remove GHCR credentials
         if: always()

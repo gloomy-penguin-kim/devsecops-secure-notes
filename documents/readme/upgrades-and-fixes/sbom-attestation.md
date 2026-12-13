@@ -58,3 +58,59 @@ Code to update in `verify` next to the provernance step:
             --predicate-type https://cyclonedx.org/bom
 ```            
 
+Deprecation error found on first run: 
+
+![GitHub workflow container.yml sign-attest Attest Image SBOM](../../images/sbom-attest-sign-attest-deprecated.png)
+
+Updated code for `sign-attest`: 
+
+`git ls-remote --tags https://github.com/actions/attest`
+
+```yaml
+      - name: Attest image SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6    
+        with:
+          subject-name: ${{ needs.build-scan-publish.outputs.image-repo }}
+          subject-digest: ${{ needs.build-scan-publish.outputs.digest }}
+          sbom-path: image-sbom.cdx.json
+          push-to-registry: true
+```          
+
+Also, the workflow summary for `sign-attest` is unreadable with the other attestation: 
+
+![GitHub workflow attestations](../../images/sbom-attest-readability.png)
+
+Give both attest steps an id so the output is read better: 
+
+```yaml
+      - name: Attest build provenance
+        id: provenance
+        uses: actions/attest-build-provenance@...
+
+      - name: Attest image SBOM
+        id: sbom
+        uses: actions/attest@...
+```
+
+At the end of `sign-attest`, summarize the two attestations: 
+
+
+```yaml
+      - name: Publish attestation summary
+        env:
+          IMAGE_REF: ${{ needs.build-scan-publish.outputs.image-repo }}@${{ needs.build-scan-publish.outputs.digest }}
+          PROV_URL: ${{ steps.provenance.outputs.attestation-url }}
+          SBOM_URL: ${{ steps.sbom.outputs.attestation-url }}
+        run: |
+          {
+            echo "### Release attestations"
+            echo ""
+            echo "Subject: \`${IMAGE_REF}\`"
+            echo ""
+            echo "| Attestation | Predicate | Record |"
+            echo "|---|---|---|"
+            echo "| Cosign signature | keyless (Fulcio/Rekor) | logged to Rekor |"
+            echo "| Build provenance | SLSA provenance v1 | [view](${PROV_URL}) |"
+            echo "| Image SBOM | CycloneDX | [view](${SBOM_URL}) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+```           
