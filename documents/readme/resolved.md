@@ -1,6 +1,6 @@
 # Resolved 
 
-## Gitleaks and me
+## Gitleaks and me - a `secret-scan` adventure of integration 
 
 Two issues found: 
 
@@ -112,4 +112,26 @@ Update `security.yml` to include this in the `security-gate` job:
             jq -e 'all(.[]; .result == "success")'
 ```
 
+Successful run on GitHub as part of `security.yml`: 
 
+![GitHub Successful Run of secrets-scan](../images/github-secrets-scan.png)
+
+### Add a test 
+
+Created a fake token: 
+
+![fake token file](../images/secrets-scan-bad-token.png)
+
+Push the code to see if the security gate fails:
+
+![GitHub workflow failure](../images/github-secrets-scan-summary.png)
+
+Details of the failure: 
+
+![GitHub workflow failure details - secrets-scan](../images/github-secrets-scan-details.png)
+
+And look what else caught the fake secret for us!  Semgrep
+
+![GitHub workflow failure details - semgrep](../images/github-secrets-scan-semgrep.png)
+
+Back to all green again!
