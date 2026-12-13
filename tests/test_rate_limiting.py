@@ -57,18 +57,27 @@ def test_rate_login(client, monkeypatch):
         assert event["event"] == "auth.login_failed"
         assert event["reason"] == "invalid_credentials"
         assert event["service"] == "securenotes"
-        assert "timestamp" in event
-        assert "local-test-password"not in recorded[0]
-        assert "test_rate_login" not in recorded[0]
+        assert "timestamp" in event  
+        assert credentials["password"] not in recorded[i]
+        assert credentials["username"] not in recorded[i]
         
     response = client.post(
         "/login", 
         json=credentials 
     ) 
-        
-    assert response.status_code == 429  
+    assert response.status_code == 429
     assert response.json["error"] == "rate_limit_exceeded"
-    assert len(recorded) == 5
+    assert len(recorded) == 6
+
+    event = json.loads(recorded[5])
+
+    assert event["event"] == "rate_limit.exceeded"
+    assert event["reason"] == "request_limit"
+    assert event["service"] == "securenotes"
+    assert "timestamp" in event
+
+    assert credentials["password"] not in recorded[5]
+    assert credentials["username"] not in recorded[5] 
 
 
 def test_oversized_registration(client):  
