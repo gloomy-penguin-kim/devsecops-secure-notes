@@ -1,5 +1,4 @@
 
-
 name: Build. Scan, Sign, Attest, Verify, Publish to ECR
 
 on:
