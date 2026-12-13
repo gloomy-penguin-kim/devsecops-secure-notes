@@ -1,0 +1,164 @@
+name: Forward Lightsail Logs to CloudWatch
+
+# Copies SecureNotes container logs from Lightsail into the CloudWatch log
+# group /lightsail/securenotes, where the SecureNotesProdFailedLogins metric
+# filter and the SecureNotes-Prod-Failed-Logins alarm evaluate them.
+#
+# Each run forwards completed 15-minute windows. A window's log stream is named
+# after its start time and is created only when the window has events, so a
+# window is forwarded at most once even if runs overlap or are delayed.
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lightsail-log-forwarder
+  cancel-in-progress: false
+
+jobs:
+  forward-logs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      AWS_REGION: us-east-1
+      SERVICE_NAME: securenotes-api
+      CONTAINER_NAME: securenotes
+      LOG_GROUP: /lightsail/securenotes
+      WINDOW_SECONDS: 900     # 15-minute windows
+      LOOKBACK_WINDOWS: 4     # re-check the last hour to catch up after skipped runs
+      SETTLE_SECONDS: 300     # give Lightsail 5 minutes to make logs available
+      MAX_PAGES: 50           # guard against a page token that never ends
+      TZ: UTC
+
+    steps:
+      - name: Configure AWS credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        with:
+          role-to-assume: arn:aws:iam::973750561741:role/github-actions-log-forwarder
+          role-session-name: log-forward-${{ github.run_id }}
+          role-duration-seconds: 900
+          aws-region: us-east-1
+
+      - name: Forward completed log windows
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          WORK=$(mktemp -d)
+          trap 'rm -rf "$WORK"' EXIT
+
+          # Log messages are never printed: this repository's Actions logs are public.
+          # Only counts and window names appear in the output.
+
+          NOW=$(date -u +%s)
+          LATEST_END=$(( (NOW - SETTLE_SECONDS) / WINDOW_SECONDS * WINDOW_SECONDS ))
+
+          {
+            echo "### Lightsail log forwarding"
+            echo ""
+            echo "| Window (UTC) | Events | Result |"
+            echo "|---|---:|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          for (( i = LOOKBACK_WINDOWS; i >= 1; i-- )); do
+            END=$(( LATEST_END - (i - 1) * WINDOW_SECONDS ))
+            START=$(( END - WINDOW_SECONDS ))
+            START_ISO=$(date -u -d "@$START" +%Y-%m-%dT%H:%M:%SZ)
+            END_ISO=$(date -u -d "@$END" +%Y-%m-%dT%H:%M:%SZ)
+            STREAM="window-$(date -u -d "@$START" +%Y%m%dT%H%MZ)"
+
+            # 1. Read the window from Lightsail (no side effects yet).
+            : > "$WORK/events.jsonl"
+            TOKEN=""
+            PAGE=0
+            while :; do
+              PAGE=$(( PAGE + 1 ))
+              if (( PAGE > MAX_PAGES )); then
+                echo "::error::Exceeded $MAX_PAGES pages for $STREAM"
+                exit 1
+              fi
+
+              ARGS=(--service-name "$SERVICE_NAME"
+                    --container-name "$CONTAINER_NAME"
+                    --start-time "$START_ISO"
+                    --end-time "$END_ISO"
+                    --output json)
+              if [[ -n "$TOKEN" ]]; then
+                ARGS+=(--page-token "$TOKEN")
+              fi
+
+              aws lightsail get-container-log "${ARGS[@]}" > "$WORK/page.json"
+
+              PAGE_EVENTS=$(jq '.logEvents | length' "$WORK/page.json")
+
+              # createdAt arrives as e.g. 2026-12-13T07:41:19+00:00 (TZ=UTC).
+              # Convert it to epoch milliseconds and keep only this window,
+              # so an event on a boundary is never forwarded twice.
+              jq -c --argjson s "$START" --argjson e "$END" '
+                .logEvents[]?
+                | { t: (.createdAt
+                        | sub("\\.[0-9]+"; "")
+                        | sub("\\+00:00$"; "Z")
+                        | fromdateiso8601),
+                    m: .message }
+                | select(.t >= $s and .t < $e)
+                | { timestamp: (.t * 1000), message: .m }
+              ' "$WORK/page.json" >> "$WORK/events.jsonl"
+
+              NEXT=$(jq -r '.nextPageToken // empty' "$WORK/page.json")
+
+              # Lightsail can return a token even on the last page, so stop
+              # on an empty page or a repeated token as well as a missing one.
+              if [[ -z "$NEXT" || "$NEXT" == "$TOKEN" || "$PAGE_EVENTS" -eq 0 ]]; then
+                break
+              fi
+              TOKEN="$NEXT"
+            done
+
+            COUNT=$(wc -l < "$WORK/events.jsonl")
+
+            if (( COUNT == 0 )); then
+              echo "$STREAM: no events"
+              echo "| $START_ISO | 0 | Nothing to forward |" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+
+            # 2. Claim the window. An existing stream means an earlier run forwarded it.
+            if ! aws logs create-log-stream \
+                   --log-group-name "$LOG_GROUP" \
+                   --log-stream-name "$STREAM" 2> "$WORK/err.log"; then
+              if grep -q 'ResourceAlreadyExistsException' "$WORK/err.log"; then
+                echo "$STREAM: already forwarded"
+                echo "| $START_ISO | $COUNT | Already forwarded |" >> "$GITHUB_STEP_SUMMARY"
+                continue
+              fi
+              cat "$WORK/err.log" >&2
+              exit 1
+            fi
+
+            # 3. Send events in time order, in batches of 1,000.
+            while IFS= read -r BATCH; do
+              printf '%s' "$BATCH" > "$WORK/batch.json"
+              aws logs put-log-events \
+                --log-group-name "$LOG_GROUP" \
+                --log-stream-name "$STREAM" \
+                --log-events "file://$WORK/batch.json" > /dev/null
+            done < <(jq -c -s '
+                sort_by(.timestamp)
+                | [range(0; length; 1000) as $i | .[$i:$i + 1000]]
+                | .[]
+              ' "$WORK/events.jsonl")
+
+            echo "$STREAM: forwarded $COUNT events"
+            echo "| $START_ISO | $COUNT | Forwarded |" >> "$GITHUB_STEP_SUMMARY"
+          done

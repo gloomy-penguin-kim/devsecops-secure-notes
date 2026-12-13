@@ -4,7 +4,7 @@
 
 Two issues found: 
 
-![Two Gitleaks Issues Found](../images/gitleaks-two-solved.png)
+![Two Gitleaks Issues Found](../../images/gitleaks-two-solved.png)
 
 And they are false positives because it was just a very temporary one time use key that is generated each deployment. 
 
@@ -20,7 +20,7 @@ A `.gitleaksignore` was created for history to ignore the file and the file was 
 
 No Gitleaks issues!
 
-![Two Gitleaks Issues Solved](../images/gitleaks-two-solved.png)
+![Two Gitleaks Issues Solved](../../images/gitleaks-two-solved.png)
 
 
 A `pre-commit` file has also been added to scan the repo each time it is committed:
@@ -54,7 +54,7 @@ And since we are here, let's add some more things to the `pre-commit` task list:
 
 And the results from `pre-commit run --all-files`:
 
-![pre-commit run --all-files](../images/pre-commit.png)
+![pre-commit run --all-files](../../images/pre-commit.png)
 
 Add these checks into the pipe line too!
 
@@ -114,27 +114,26 @@ Update `security.yml` to include this in the `security-gate` job:
 
 Successful run on GitHub as part of `security.yml`: 
 
-![GitHub Successful Run of secrets-scan](../images/github-secrets-scan.png)
+![GitHub Successful Run of secrets-scan](../../images/github-secrets-scan.png)
 
 ### Add a test 
 
 Created a fake token: 
 
-![fake token file](../images/secrets-scan-bad-token.png)
+![fake token file](../../images/secrets-scan-bad-token.png)
 
 Push the code to see if the security gate fails:
 
-![GitHub workflow failure](../images/github-secrets-scan-summary.png)
+![GitHub workflow failure](../../images/github-secrets-scan-summary.png)
 
 Details of the failure: 
 
-![GitHub workflow failure details - secrets-scan](../images/github-secrets-scan-details.png)
+![GitHub workflow failure details - secrets-scan](../../images/github-secrets-scan-details.png)
 
 And look what else caught the fake secret for us!  Semgrep
 
-![GitHub workflow failure details - semgrep](../images/github-secrets-scan-semgrep.png)
+![GitHub workflow failure details - semgrep](../../images/github-secrets-scan-semgrep.png)
 
 Back to all green again!
 
-
-
+![GitHub workflow - all green again](../../images/github-secrets-scan-green-again.png)
