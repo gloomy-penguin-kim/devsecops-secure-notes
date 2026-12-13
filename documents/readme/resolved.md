@@ -135,3 +135,4 @@ And look what else caught the fake secret for us!  Semgrep
 ![GitHub workflow failure details - semgrep](../images/github-secrets-scan-semgrep.png)
 
 Back to all green again!
+
