@@ -45,6 +45,25 @@ A good response:
 }
 ```
 
+Create the alarm: 
+
+```shell
+aws cloudwatch put-metric-alarm `
+  --alarm-name "SecureNotes-Prod-Failed-Logins" `
+  --alarm-description "3+ failed logins on production SecureNotes (forwarded from Lightsail)" `
+  --namespace "SecureNotes/Security" `
+  --metric-name "ProdFailedLogins" `
+  --statistic Sum `
+  --period 900 `
+  --evaluation-periods 3 `
+  --datapoints-to-alarm 1 `
+  --threshold 3 `
+  --comparison-operator GreaterThanOrEqualToThreshold `
+  --treat-missing-data notBreaching `
+  --alarm-actions $TOPIC `
+  --region us-east-1 --profile securenotes-admin
+```
+
 Check the pending alarmfor the ARN: 
 
 ```shell
@@ -218,6 +237,46 @@ Response:
             "arn:aws:sns:us-east-1:973750561741:securenotes-security-alerts"
         ],
         "Reason": "Unchecked: Initial alarm creation"
+    }
+]
+```
+
+Re-run topic: 
+
+```shell
+$TOPIC = aws sns list-topics --query "Topics[?contains(TopicArn,'securenotes-security-alerts')].TopicArn | [0]" --output text --region us-east-1 --profile securenotes-admin
+echo $TOPIC
+```
+
+Re-run `put-metic-alarm`:
+
+```shell
+aws cloudwatch put-metric-alarm `
+  --alarm-name "SecureNotes-Prod-Failed-Logins" `
+  --alarm-description "3+ failed logins on production SecureNotes (forwarded from Lightsail)" `
+  --namespace "SecureNotes/Security" `
+  --metric-name "ProdFailedLogins" `
+  --statistic Sum `
+  --period 900 `
+  --evaluation-periods 3 `
+  --datapoints-to-alarm 1 `
+  --threshold 3 `
+  --comparison-operator GreaterThanOrEqualToThreshold `
+  --treat-missing-data notBreaching `
+  --alarm-actions $TOPIC `
+  --region us-east-1 --profile securenotes-admin
+```
+
+
+After enough information was provided: 
+
+```json
+[                                                                                                           {
+        "State": "OK",
+        "Actions": [
+            "arn:aws:sns:us-east-1:973750561741:securenotes-security-alerts"
+        ],
+        "Reason": "Threshold Crossed: no datapoints were received for 3 periods and 3 missing datapoints were treated as [NonBreaching]."
     }
 ]
 ```
