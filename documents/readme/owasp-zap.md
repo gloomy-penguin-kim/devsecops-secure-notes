@@ -382,7 +382,7 @@ Saved reports:
 
 | Assessment | HTML | JSON |
 |--|--|--|
-|OWASP ZAP Report Auth|[html](dast/zap-auth-report-auth.html)|[json](dast/zap-auth-report-auth.json)
+|OWASP ZAP Report Auth|[html](../../dast/zap-report-auth.html)|[json](../../dast/zap-report-auth.json)
 
 
 ## 4. CI/CD Pipeline Integration
@@ -438,9 +438,9 @@ The artifact-upload step uses `if: always()` so GitHub attempts to save the repo
 See documents located under `dast/`:
 |Time|HTML|JSON|
 |--|--|--|
-|OWASP ZAP Report Before|[html](dast/zap-report-before.html)|[json](dast/zap-report-before.json)
-|OWASP ZAP Report After|[html](dast/zap-report-after.html)|[json](dast/zap-report-after.json)
-|OWASP ZAP Report Auth|[html](dast/zap-auth-report-auth.html)|[json](dast/zap-auth-report-auth.json)
+|OWASP ZAP Report Before|[html](../../dast/zap-report-before.html)|[json](../../dast/zap-report-before.json)
+|OWASP ZAP Report After|[html](../../dast/zap-report-after.html)|[json](../../dast/zap-report-after.json)
+|OWASP ZAP Report Auth|[html](../../dast/zap-report-auth.html)|[json](../../dast/zap-report-auth.json)
 
 ![ZAP HTML report uploaded as a GitHub Actions artifact](images/owasp-zap/github-artifact-zap-report.png)
 
@@ -623,8 +623,8 @@ This testing and remediation process supports the NIST Secure Software Developme
 
 | Assessment | HTML report | JSON report |
 | --- | --- | --- |
-| Initial scan, labeled “before” | [HTML](dast/zap-report-before.html) | [JSON](dast/zap-report-before.json) |
-| Follow-up scan, labeled “after” | [HTML](dast/zap-report-after.html) | [JSON](dast/zap-report-after.json) |
+| Initial scan, labeled “before” | [HTML](../../dast/zap-report-before.html) | [JSON](../../dast/zap-report-before.json) |
+| Follow-up scan, labeled “after” | [HTML](../../dast/zap-report-after.html) | [JSON](../../dast/zap-report-after.json) |
 
 | Finding | Initial observation | Application change | Reported follow-up result |
 | --- | --- | --- | --- |

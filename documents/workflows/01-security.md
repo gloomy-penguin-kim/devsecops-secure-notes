@@ -86,7 +86,7 @@ This is an important **least-privilege and separation-of-responsibilities** deci
 
 Validate application functionality and existing security controls before allowing changes to progress through the security pipeline.
 
-#### Configuration
+**Configuration**
 
 ```yaml
   pytest:
@@ -112,7 +112,7 @@ Validate application functionality and existing security controls before allowin
         run: python -m pytest -v
 ```
 
-#### 4.1.2 Execution Sequence
+#### 4.1.2 **Execution Sequence**
 
 - **Checkout Repository**: retrieve the soruce code
 - **Configure Python 3.12**: establish the test execution environment
@@ -120,7 +120,7 @@ Validate application functionality and existing security controls before allowin
 - **Compile Python source**: ientify syntax errors in app.py and models.py
 - **Execute Pytest**: validate functionality and security controls 
 
-#### 4.1.3 Configuration analysis
+#### 4.1.3 **Configuration analysis**
 
 | Configuration              | Purpose                                                         |
 | -------------------------- | --------------------------------------------------------------- |
@@ -259,11 +259,11 @@ The Semgrep container and automatic ruleset are not pinned to immutable versions
 
 ### **4.3 Software Composition Analysis (**`sca`**)**
 
-#### **Objective**
+**Objective**
 
 Identify known vulnerabilities in third-party software dependencies and generate a Software Bill of Materials (SBOM) that provides visibility into the components used by SecureNotes.
 
-#### **Configuration**
+**Configuration**
 
 ```yaml
   sca:
@@ -318,7 +318,7 @@ Identify known vulnerabilities in third-party software dependencies and generate
             --exit-code 1 /src/sca-input
 ```
 
-#### **Execution sequence**
+**Execution sequence**
 
 - **Checkout Repository**: retrieve the soruce code
 - **Configure Python 3.13**: establish the test execution environment
@@ -461,7 +461,7 @@ This investigation demonstrates the importance of validating security artifacts 
 
 ### **4.4 Infrastructure as Code and Policy as Code (**`iac-policy`**)**
 
-#### **Objective**
+**Objective**
 
 Validate infrastructure configuration, identify known cloud security misconfigurations, and enforce project-specific infrastructure governance requirements before deployment.
 
@@ -849,7 +849,7 @@ That second-to-last distinction matters especially. The Terraform configuration 
 
 These mappings represent contributions toward SSDF practices, not certification of complete compliance.
 
-#### 4.4.11 Infrastructure Security Evidence and Artifact Retention
+#### **4.4.11 Infrastructure Security Evidence and Artifact Retention**
 
 Infrastructure security assessments are retained as GitHub Actions artifacts for 30 days.
 
@@ -867,7 +867,7 @@ A separate workflow, `terraform-plan.yml`, provides authenticated infrastructure
 
 ### **4.5 Container Security Validation (**`container-check`**)**
 
-#### **Objective**
+**Objective**
 
 Validate the security, build integrity, and basic runtime behavior of the SecureNotes container image before allowing application changes to proceed to dynamic security testing and production deployment.
 
@@ -1207,7 +1207,7 @@ I verified the current YAML on `main`. No additional changes are necessary for t
 
 ### **4.6 Dynamic Application Security Testing (**`dast`**)**
 
-#### **Objective**
+**Objective**
 
 Evaluate the running SecureNotes application for observable security weaknesses through automated HTTP-based security testing.
 
@@ -1657,7 +1657,7 @@ These mappings demonstrate contributions toward SSDF practices rather than compl
 
 ### **4.7 Aggregate Security Gate (**`security-gate`**)**
 
-#### **Objective**
+**Objective**
 
 Consolidate the results of individual application and infrastructure security assessments into a single enforceable security decision.
 
@@ -1817,7 +1817,7 @@ The security validation workflow generates and retains machine-readable and huma
 | `dast`            | `zap-report.html`     | HTML           | 14 days   |
 | `dast`            | `zap-report.json`     | JSON           | 14 days   |
 
-### **Security artifact retention periods**
+**Security artifact retention periods**
 
 |Artifact Report|Retention period|
 |--|--|
