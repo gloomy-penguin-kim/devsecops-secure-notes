@@ -4,13 +4,7 @@ name: Build. Scan, Sign, Attest, Verify, Publish to ECR
 
 on:
   push:
-    branches: [main]
-    paths-ignore:
-      - 'documents/**'
-      - '**/*.md'
-      - '.pre-commit-config.yaml'
-      - '.gitleaksignore'
-  workflow_dispatch:
+    branches: [main] 
 
 concurrency:
   group: securenotes-production
