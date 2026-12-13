@@ -1,6 +1,8 @@
 # SBOM Attestation 
 
-## Update `container.yml`
+## In `container.yml`  
+
+### Update steps in `build-scan-publish`   
 
 Code to update the workflow in `build-scan-publish` after Trivy has its blocking step. 
 
@@ -26,6 +28,8 @@ Code to update the workflow in `build-scan-publish` after Trivy has its blocking
           if-no-files-found: error
 ```          
 
+### Update `sign-attest` 
+
 Code to update in `sign-attest`, after the provernance step:  
 
 `git ls-remote --tags https://github.com/actions/download-artifact`
@@ -47,6 +51,8 @@ Code to update in `sign-attest`, after the provernance step:
           push-to-registry: true
 ```
 
+### Update `verify`
+
 Code to update in `verify` next to the provernance step: 
 
 ```yaml
@@ -58,7 +64,12 @@ Code to update in `verify` next to the provernance step:
             --predicate-type https://cyclonedx.org/bom
 ```            
 
-Deprecation error found on first run: 
+## Push the code to GitHub to run the Workflow
+
+
+### Deprecation Error... Slight Distraction
+
+There was a deprecation error found on first run in `sign-attest` but it did not cause the workflow to fail a single job or step.  The GitHub hook `actions/attest-sbom` is deprecated and it now instructs us to use `actions/attest` instead.      
 
 ![GitHub workflow container.yml sign-attest Attest Image SBOM](../../images/sbom-attest-sign-attest-deprecated.png)
 
@@ -76,6 +87,8 @@ Updated code for `sign-attest`:
           push-to-registry: true
 ```          
 
+### Modify the Workflow Summary page to be more readable
+
 Also, the workflow summary for `sign-attest` is unreadable with the other attestation: 
 
 ![GitHub workflow attestations](../../images/sbom-attest-readability.png)
@@ -90,10 +103,9 @@ Give both attest steps an id so the output is read better:
       - name: Attest image SBOM
         id: sbom
         uses: actions/attest@...
-```
+``` 
 
 At the end of `sign-attest`, summarize the two attestations: 
-
 
 ```yaml
       - name: Publish attestation summary
@@ -115,29 +127,14 @@ At the end of `sign-attest`, summarize the two attestations:
           } >> "$GITHUB_STEP_SUMMARY"
 ```           
 
+### A successful Run 
+
 Here is a screenshot for the step `build-scan-publish`:
 
 ![GitHub Workflow build-scan-publish details](../../images/sbom-attest-workflow-build-scan-publish.png)
 
-This step had an issue, `sign-attest`. The GitHub hook `actions/attest-sbom` is deprecated and it now instructs us to use `actions/attest` instead.  
 
-![GitHub Workflow sign-attest details](../../images/sbom-attest-sign-attest-deprecated.png)
-
-It requried a small edit and a new GitHub full commit SHA.  There is also the addition of an `id` attribute and `show-summary: false` has also been set.  These two things have also been done for the provenance step in this job for a better layout on the Workflow Summary page.  
-
-```yaml
-      - name: Attest image SBOM
-        id: sbom
-        uses: actions/attest@59d89421af93a897026c735860bf21b6eb4f7b26
-        with:
-          subject-name: ${{ needs.build-scan-publish.outputs.image-repo }}
-          subject-digest: ${{ needs.build-scan-publish.outputs.digest }}
-          sbom-path: image-sbom.cdx.json
-          push-to-registry: true    
-          show-summary: false
-```
-
-And here it is in its working state after the edit: 
+Here is a screenshot for the step `sign-attest`: 
 
 ![GitHub Workflow sign-attest details](../../images/sbom-attest-workflow-sign-attest.png)
 
@@ -164,4 +161,59 @@ $b = Get-Content attachment.txt -Raw | ConvertFrom-Json
 [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b.dsseEnvelope.payload)) |
   Set-Content -Encoding utf8 sbom-decoded.json
 (Get-Content sbom-decoded.json | ConvertFrom-Json).predicate.components.Count
+```
+
+### Update `deploy-lightsail`
+
+Currently, the workflow trusts that `verify` passed successfully earlier in the run (maybe even hours beforehand) before it was approved to deploy.  These changes will make the deploy job check the signature and both attestations right after the production environment approval and immediately before it touches AWS. 
+
+```yaml
+  deploy-lightsail:
+    needs: [build-scan-publish, publish-ecr]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: production
+
+    outputs:
+      deployed-version: ${{ steps.deploy.outputs.version }}
+      previous-version: ${{ steps.deploy.outputs.previous-version }}
+
+    permissions:
+      contents: read
+      id-token: write
+      packages: read
+      attestations: read
+
+    env:
+      AWS_REGION: us-east-1
+      SERVICE_NAME: securenotes-api
+      CONTAINER_NAME: securenotes
+      ECR_IMAGE: ${{ needs.publish-ecr.outputs.image-tag }}
+      BASE_URL: https://securenotes-api.xb8nptj5vmv90.us-east-1.cs.amazonlightsail.com
+      ECR_REPOSITORY: securenotes
+      ECR_IMAGE_REF: ${{ needs.publish-ecr.outputs.image-ref }}
+      GHCR_IMAGE_REF: ${{ needs.build-scan-publish.outputs.image-repo }}@${{ needs.build-scan-publish.outputs.digest }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
+Edits include: 
+- `build-scan-publish` added to `needs`:. A job can only read outputs from jobs it lists directly. Without it, `GHCR_IMAGE_REF` comes out empty.
+- `packages: read` and `attestations: read`. These are the same read-only permissions your verify job has, nothing more.
+- `GHCR_IMAGE_REF`, a new name. It avoids clashing with the existing `ECR_IMAGE_REF`.
+
+This step takes place before `Configure AWS credentials using OIDC`: 
+
+```yaml
+      - name: Re-verify attestations after approval
+        run: |
+          printf '%s' "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+
+          for predicate in https://slsa.dev/provenance/v1 https://cyclonedx.org/bom; do
+            gh attestation verify "oci://${GHCR_IMAGE_REF}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/container.yml" \
+              --predicate-type "${predicate}"
+          done      
 ```
