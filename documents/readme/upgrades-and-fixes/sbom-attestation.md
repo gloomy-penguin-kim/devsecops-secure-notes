@@ -114,3 +114,54 @@ At the end of `sign-attest`, summarize the two attestations:
             echo "| Image SBOM | CycloneDX | [view](${SBOM_URL}) |"
           } >> "$GITHUB_STEP_SUMMARY"
 ```           
+
+Here is a screenshot for the step `build-scan-publish`:
+
+![GitHub Workflow build-scan-publish details](../../images/sbom-attest-workflow-build-scan-publish.png)
+
+This step had an issue, `sign-attest`. The GitHub hook `actions/attest-sbom` is deprecated and it now instructs us to use `actions/attest` instead.  
+
+![GitHub Workflow sign-attest details](../../images/sbom-attest-sign-attest-deprecated.png)
+
+It requried a small edit and a new GitHub full commit SHA.  There is also the addition of an `id` attribute and `show-summary: false` has also been set.  These two things have also been done for the provenance step in this job for a better layout on the Workflow Summary page.  
+
+```yaml
+      - name: Attest image SBOM
+        id: sbom
+        uses: actions/attest@59d89421af93a897026c735860bf21b6eb4f7b26
+        with:
+          subject-name: ${{ needs.build-scan-publish.outputs.image-repo }}
+          subject-digest: ${{ needs.build-scan-publish.outputs.digest }}
+          sbom-path: image-sbom.cdx.json
+          push-to-registry: true    
+          show-summary: false
+```
+
+And here it is in its working state after the edit: 
+
+![GitHub Workflow sign-attest details](../../images/sbom-attest-workflow-sign-attest.png)
+
+Here is a screenshot for the step `verify`: 
+
+![GitHub Workflow verify details](../../images/sbom-attest-workflow-verify.png)
+
+Here is a screenshot for the updated Workflow Summary page:
+
+![GitHub Workflow Summary Page Section](../../images/sbom-attest-workflow-summary.png)
+
+Here is a screenshot for the SBOM attestation details page: 
+
+![GitHub Workflow Attestation Details Page](../../images/sbom-attest-workflow-attestation.png)
+
+**You can find the attestation for this workflow [here](../../sbom-attestation.json).**
+
+**You can find the SBOM for this workflow [here](../../sbom.json).**
+
+Running this command gives you a total of 110 components listed:
+
+```powershell
+$b = Get-Content attachment.txt -Raw | ConvertFrom-Json
+[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b.dsseEnvelope.payload)) |
+  Set-Content -Encoding utf8 sbom-decoded.json
+(Get-Content sbom-decoded.json | ConvertFrom-Json).predicate.components.Count
+```
