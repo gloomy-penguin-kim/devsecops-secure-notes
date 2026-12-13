@@ -1,0 +1,23 @@
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Principal": {
+                "Federated": "arn:aws:iam::973750561741:oidc-provider/token.actions.githubusercontent.com"
+            },
+            "Action": "sts:AssumeRoleWithWebIdentity",
+            "Condition": {
+                "StringEquals": {
+                    "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+                },
+                "StringLike": {
+                    "token.actions.githubusercontent.com:sub": [
+                        "repo:gloomy-penguin-kim@183440731/devsecops-secure-notes@1472582761:ref:refs/heads/main",
+                        "repo:gloomy-penguin-kim@183440731/devsecops-secure-notes@1472582761:environment:production"
+                    ]
+                }
+            }
+        }
+    ]
+}
