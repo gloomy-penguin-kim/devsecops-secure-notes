@@ -1,8 +1,6 @@
 # Creating a Production Environment
 
-Create in GitHub: 
-
-![Creating a Production Environment](../../images/environment-production.png)
+## Update the Trust Policy to use the environment 
 
 Get the current trust policy for the AWS role responsible for the deploy.  This one refers to `github-actions-deploy`.  
 
@@ -37,3 +35,23 @@ Confirm it:
 `aws iam get-role --role-name github-actions-deploy --query "Role.AssumeRolePolicyDocument.Statement[0].Condition" --profile securenotes-admin`
 
 
+
+## Update the workflow to include the environment:
+
+![Container.yml production environment](../../images/environment-production-container-yml.png)
+
+
+
+## Settings in Github
+
+Create a production environment: 
+
+![Creating a Production Environment](../../images/environment-production.png)
+
+Run the workflow and wait for the review to be triggered
+
+![GitHub review triggered](../../images/environment-production-review.png)
+
+Review the production deployment
+
+![Github review accepted](../../images/environment-production-review-dialogue.png)
