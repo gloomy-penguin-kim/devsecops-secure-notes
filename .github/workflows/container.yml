@@ -414,6 +414,24 @@ jobs:
 
           ECR_IMAGE_REF="${ECR_REGISTRY}/${ECR_REPOSITORY}@${ECR_DIGEST}"
 
+          # Independently retrieve the published ECR artifact.
+          docker pull "$ECR_IMAGE_REF"
+
+          EXPECTED_ID=$(docker image inspect \
+            --format '{{.Id}}' "$GHCR_IMAGE")
+
+          ACTUAL_ID=$(docker image inspect \
+            --format '{{.Id}}' "$ECR_IMAGE_REF")
+
+          if [[ "$EXPECTED_ID" != "$ACTUAL_ID" ]]; then
+            echo "::error::Published ECR image identity mismatch"
+            exit 1
+          fi
+
+          echo "ECR image configuration identity verified"
+          echo "Expected: $EXPECTED_ID"
+          echo "Actual:   $ACTUAL_ID"
+
           # Make it available to later steps in this job.
           echo "ECR_IMAGE_REF=${ECR_IMAGE_REF}" >> "${GITHUB_ENV}"
 
@@ -461,6 +479,8 @@ jobs:
       CONTAINER_NAME: securenotes
       ECR_IMAGE: ${{ needs.publish-ecr.outputs.image-tag }}
       BASE_URL: https://securenotes-api.xb8nptj5vmv90.us-east-1.cs.amazonlightsail.com
+      ECR_REPOSITORY: securenotes
+      ECR_IMAGE_REF: ${{ needs.publish-ecr.outputs.image-ref }}
 
     steps:
       - name: Configure AWS credentials using OIDC
@@ -575,6 +595,52 @@ jobs:
 
           echo "::error::Deployment activation timed out"
           exit 1
+          
+      - name: Verify active deployment identity
+        shell: bash
+        env:
+          VERSION: ${{ steps.deploy.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          DEPLOYMENT=$(aws lightsail get-container-services \
+            --service-name "$SERVICE_NAME" \
+            --region "$AWS_REGION" \
+            --query 'containerServices[0].currentDeployment.{
+              version:version,
+              state:state,
+              image:containers.securenotes.image
+            }' \
+            --output json)
+
+          # Verify the active deployment version and image.
+          jq -e \
+            --argjson version "$VERSION" \
+            --arg image "$ECR_IMAGE" \
+            '
+              .version == $version
+              and .state == "ACTIVE"
+              and .image == $image
+            ' <<< "$DEPLOYMENT" > /dev/null
+
+          # Independently resolve the deployed ECR tag.
+          ACTUAL_DIGEST=$(aws ecr describe-images \
+            --repository-name "$ECR_REPOSITORY" \
+            --image-ids "imageTag=${ECR_IMAGE##*:}" \
+            --region "$AWS_REGION" \
+            --query 'imageDetails[0].imageDigest' \
+            --output text)
+
+          EXPECTED_DIGEST="${ECR_IMAGE_REF##*@}"
+
+          [[ "$ACTUAL_DIGEST" == "$EXPECTED_DIGEST" ]] || {
+            echo "::error::Deployment image digest mismatch"
+            exit 1
+          }
+
+          echo "Active deployment identity verified"
+          echo "Deployment version: $VERSION"
+          echo "ECR digest: $ACTUAL_DIGEST"          
 
       - name: Verify public health endpoint
         shell: bash

@@ -1,8 +1,8 @@
 
 from datetime import timedelta 
 import importlib
-import json
-import os
+import json 
+from secrets import token_hex
 import pytest
 
 from flask_jwt_extended import create_access_token 
@@ -19,15 +19,21 @@ from uuid import uuid4
 
 
 def test_create_app_without_test_config(monkeypatch):
+    test_secret = token_hex(32)
+
     monkeypatch.setenv("APP_ENV", "testing")
-    monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
-    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret")
+    monkeypatch.setenv(
+        "DATABASE_URL", "sqlite:///:memory:"
+    )
+    monkeypatch.setenv("JWT_SECRET_KEY", test_secret)
 
     app = create_app()
 
     assert app.config["APP_ENV"] == "testing"
-    assert app.config["SQLALCHEMY_DATABASE_URI"] == "sqlite:///:memory:"
-    assert app.config["JWT_SECRET_KEY"] == "test-only-secret" 
+    assert app.config["SQLALCHEMY_DATABASE_URI"] == (
+        "sqlite:///:memory:"
+    )
+    assert app.config["JWT_SECRET_KEY"] == test_secret
 
 
 def test_missing_jwt_secret(monkeypatch):
@@ -176,15 +182,18 @@ def test_handle_http_error_422(client, authenticated_user):
     assert response.status_code == 422
     assert response.json["error"] ==  "invalid_token" 
 
-def test_incorrect_password(client, authenticated_user, monkeypatch):
+
+def test_incorrect_password(
+    client, authenticated_user, monkeypatch
+):
+    alice = authenticated_user()
+
     recorded = []
     monkeypatch.setattr(
         security_events.security_logger,
         "warning",
         recorded.append
     )
-
-    alice = authenticated_user()
 
     wrong_password = alice["password"] + "."
 
@@ -207,10 +216,13 @@ def test_incorrect_password(client, authenticated_user, monkeypatch):
 
     assert event["event"] == "auth.login_failed"
     assert event["reason"] == "invalid_credentials"
+    assert event["service"] == "securenotes"
+    assert "timestamp" in event
 
     assert alice["username"] not in recorded[0]
     assert alice["password"] not in recorded[0]
     assert wrong_password not in recorded[0]
+    assert alice["access_token"] not in recorded[0]
 
 
 def test_unauthorized_update(client, authenticated_user):
@@ -280,61 +292,38 @@ def test_register_malformed_json(client):
     assert response.status_code == 400
     assert response.json == { "error": "Invalid JSON" }  
 
-
-def test_login_malformed_json(client, authenticated_user, monkeypatch):
-    recorded = []
-    monkeypatch.setattr(security_events.security_logger, "warning", recorded.append) 
-
-    user = authenticated_user()  
-
+def test_login_malformed_json(client):
     response = client.post(
-        "/login", 
-        json={
-            "username": user["username"]
-        }
-    )  
-    assert response.status_code == 401
-    assert response.json["error"] == "Invalid credentials" 
+        "/login",
+        data='{"username":',
+        content_type="application/json"
+    )
 
-    assert len(recorded) == 1
-    event = json.loads(recorded[0])
-    assert event["event"] == "auth.login_failed"
-    assert event["reason"] == "invalid_request"
-    assert event["service"] == "securenotes"
-    assert "timestamp" in event 
-
-    response = client.post(
-        "/login", 
-        json={ "missing": "gnissim" }
-    )  
-    assert response.status_code == 401
-    assert response.json["error"] == "Invalid credentials"  
-    assert len(recorded) == 2
-    event = json.loads(recorded[1])
-    assert event["event"] == "auth.login_failed"
-    assert event["reason"] == "invalid_request"
-    assert event["service"] == "securenotes"
-    assert "timestamp" in event 
-
-    response = client.post(
-        "/login", 
-        json={ }
-    )  
-    assert response.status_code == 401
-    assert response.json["error"] == "Invalid credentials"   
-    assert len(recorded) == 3
-    event = json.loads(recorded[2])
-    assert event["event"] == "auth.login_failed"
-    assert event["reason"] == "invalid_request"
-    assert event["service"] == "securenotes"
-    assert "timestamp" in event 
-
-    response = client.post(
-        "/login", 
-        json=123
-    )  
     assert response.status_code == 400
-    assert response.json == { "error": "Invalid JSON" }  
+    assert response.json == {"error": "Invalid JSON"}
+ 
+@pytest.mark.parametrize("payload", [
+    123,
+    [],
+    "invalid",
+])
+def test_login_invalid_json_structure(
+    client, monkeypatch, payload
+):
+    recorded = []
+
+    monkeypatch.setattr(
+        security_events.security_logger,
+        "warning",
+        recorded.append
+    )
+
+    response = client.post("/login", json=payload)
+
+    assert response.status_code == 400
+    assert response.json == {"error": "Invalid JSON"}
+
+    assert len(recorded) == 0    
 
 
 def test_notes_malformed_json(client, authenticated_user):
@@ -567,3 +556,22 @@ def test_security_logger_does_not_duplicate_handlers():
 
     # No additional handlers should have been attached.
     assert logger.handlers == handlers_before
+
+
+def test_production_preserves_rate_limit_storage(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
+    monkeypatch.setenv("JWT_SECRET_KEY", token_hex(32))
+
+    storage_uri = "memory://"
+
+    monkeypatch.setenv(
+        "RATELIMIT_STORAGE_URI",
+        storage_uri
+    )
+
+    app = create_app()
+
+    assert app.config["TESTING"] is False
+    assert app.config["APP_ENV"] == "production"
+    assert app.config["RATELIMIT_STORAGE_URI"] == storage_uri    

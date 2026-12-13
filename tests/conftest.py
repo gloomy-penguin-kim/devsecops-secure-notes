@@ -4,6 +4,7 @@ from app import create_app, limiter
 from models import db
 
 from uuid import uuid4
+from secrets import token_hex
 
 
 @pytest.fixture
@@ -12,7 +13,7 @@ def app():
         "TESTING": True,
         "APP_ENV": "testing",
         "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "JWT_SECRET_KEY": "test-only-key-not-for-production",
+        "JWT_SECRET_KEY": token_hex(32),
         "RATELIMIT_STORAGE_URI": "memory://",
     })
 
