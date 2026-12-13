@@ -527,7 +527,7 @@ jobs:
 
         
   deploy-lightsail:
-    needs: publish-ecr
+    needs: [build-scan-publish, publish-ecr]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -540,6 +540,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      packages: read
+      attestations: read
 
     env:
       AWS_REGION: us-east-1
@@ -549,8 +551,23 @@ jobs:
       BASE_URL: https://securenotes-api.xb8nptj5vmv90.us-east-1.cs.amazonlightsail.com
       ECR_REPOSITORY: securenotes
       ECR_IMAGE_REF: ${{ needs.publish-ecr.outputs.image-ref }}
+      GHCR_IMAGE_REF: ${{ needs.build-scan-publish.outputs.image-repo }}@${{ needs.build-scan-publish.outputs.digest }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
+
+      - name: Re-verify attestations after approval
+        run: |
+          printf '%s' "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+
+          for predicate in https://slsa.dev/provenance/v1 https://cyclonedx.org/bom; do
+            gh attestation verify "oci://${GHCR_IMAGE_REF}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/container.yml" \
+              --predicate-type "${predicate}"
+          done      
+      
       - name: Configure AWS credentials using OIDC
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
         with:

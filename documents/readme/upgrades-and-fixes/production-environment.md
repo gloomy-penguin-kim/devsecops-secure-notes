@@ -55,3 +55,8 @@ Run the workflow and wait for the review to be triggered
 Review the production deployment
 
 ![Github review accepted](../../images/environment-production-review-dialogue.png)
+
+A rejected deployment: 
+
+![GitHub rejected production deployment](../../images/environment-production-rejection.png)
+
