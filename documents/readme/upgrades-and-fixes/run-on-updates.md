@@ -10,6 +10,7 @@
 Now, it will not run for pushes that involve the `documents/` directory, .md files, or other things that do not require an actual deployment when the `main` branch is updated. 
 
 ```yaml
+on:
   push:
     branches: [main]
     paths-ignore:
