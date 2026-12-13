@@ -5,7 +5,7 @@
       "Sid": "ReadLightsailContainerLogs",
       "Effect": "Allow",
       "Action": "lightsail:GetContainerLog",
-      "Resource": "arn:aws:lightsail:us-east-1:973750561741:ContainerService/de738787-8cf3-41d2-b5b2-62cb0fd72d13"
+      "Resource": "arn:aws:lightsail:us-east-1:973750561741:*"
     },
     {
       "Sid": "WriteForwardedLogs",

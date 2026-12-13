@@ -13,7 +13,11 @@ repos:
       - id: check-merge-conflict
       - id: check-added-large-files
         args: ["--maxkb=2000"]    
+      - id: no-commit-to-branch
+        args: ["--branch", "main"]
   - repo: https://github.com/hadolint/hadolint
     rev: v2.16.1  # placeholder
     hooks:
       - id: hadolint-docker             
+
+      
