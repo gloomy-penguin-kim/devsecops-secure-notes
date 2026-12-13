@@ -55,3 +55,12 @@ Add a step after the upload to send the SARIF to GitHub's Security Tab:
         with:
           sarif_file: semgrep-report.sarif
 ```          
+
+And this happens if you forget to update the permssions: 
+
+![Semgrep didn't have its permissions](../../images/semgrep-error-permissions.png)
+
+Semgrep artifact from a successful run: 
+
+![Semgrep artifact](../../images/semgrep-artifact.png)
+
