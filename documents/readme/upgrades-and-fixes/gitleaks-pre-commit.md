@@ -4,7 +4,7 @@
 
 Two issues found: 
 
-![Two Gitleaks Issues Found](../../images/gitleaks-two-solved.png)
+![Two Gitleaks Issues Found](../../images/gitleaks-two.png)
 
 And they are false positives because it was just a very temporary one time use key that is generated each deployment. 
 
@@ -130,6 +130,10 @@ Details of the failure:
 
 ![GitHub workflow failure details - secrets-scan](../../images/github-secrets-scan-details.png)
 
+The GitHub Workflow artifact: 
+
+![GitHub Workflow Artifact for secrets-scan](../../images/runtime-detection//github-workflow-artifact.png)
+
 And look what else caught the fake secret for us!  Semgrep
 
 ![GitHub workflow failure details - semgrep](../../images/github-secrets-scan-semgrep.png)
@@ -137,3 +141,4 @@ And look what else caught the fake secret for us!  Semgrep
 Back to all green again!
 
 ![GitHub workflow - all green again](../../images/github-secrets-scan-green-again.png)
+
