@@ -264,7 +264,7 @@ jobs:
 
   container-check:
     if: ${{ github.event_name != 'push' }}
-    needs: [pytest, semgrep, sca, iac-policy]
+    needs: [pytest, semgrep, sca, iac-policy, secrets-scan]
     runs-on: ubuntu-latest 
  
     permissions:
