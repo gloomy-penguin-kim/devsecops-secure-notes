@@ -1,0 +1,17 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadLightsailContainerLogs",
+      "Effect": "Allow",
+      "Action": "lightsail:GetContainerLog",
+      "Resource": "arn:aws:lightsail:us-east-1:973750561741:ContainerService/de738787-8cf3-41d2-b5b2-62cb0fd72d13"
+    },
+    {
+      "Sid": "WriteForwardedLogs",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "arn:aws:logs:us-east-1:973750561741:log-group:/lightsail/securenotes:log-stream:*"
+    }
+  ]
+}

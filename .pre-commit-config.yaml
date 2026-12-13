@@ -1,0 +1,19 @@
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0  
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0   # placeholder; autoupdate sets the real one
+    hooks:
+      - id: check-yaml             
+      - id: check-json            
+      - id: detect-private-key     
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ["--maxkb=2000"]    
+  - repo: https://github.com/hadolint/hadolint
+    rev: v2.16.1  # placeholder
+    hooks:
+      - id: hadolint-docker             

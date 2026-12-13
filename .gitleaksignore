@@ -1,0 +1,5 @@
+# False positive: GPG_KEY is the public signing-key fingerprint of the Python
+# release manager, inherited from the official python:3.13-slim base image and
+# captured in a saved Trivy report. Not a credential. Triaged 2026-12-13.
+28ade2e62e65a3c5adede1a8529ce983afeb403a:documents/trivy-patched-2026-12-04.json:generic-api-key:65
+28ade2e62e65a3c5adede1a8529ce983afeb403a:documents/trivy-patched-2026-12-04.json:generic-api-key:179
