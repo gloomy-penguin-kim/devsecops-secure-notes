@@ -464,6 +464,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    environment: production
 
     outputs:
       deployed-version: ${{ steps.deploy.outputs.version }}
