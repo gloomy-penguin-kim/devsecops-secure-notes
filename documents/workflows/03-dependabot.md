@@ -1,6 +1,3 @@
-# `dependabot.yml`: Dependency maintenance 
-
-
 # `dependabot.yml`**: Dependency Maintenance**
 
 ## **1. Objective**

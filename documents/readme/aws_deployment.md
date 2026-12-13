@@ -494,11 +494,6 @@ def create_app(test_config=None):
     if not app.config["JWT_SECRET_KEY"]:
         raise RuntimeError("JWT_SECRET_KEY is required")
 ```
-
-**TODO:** One extra protection I'd eventually add is a startup assertion preventing a production container from using SQLite, even if someone accidentally supplies the wrong DATABASE_URL.
-
-**TODO**: `flask seed-dev` with data for the in memory database, SQLite3
-
 ---
 
 ### The Python Dotenv files 
