@@ -411,7 +411,7 @@ jobs:
         run: docker pull "${GHCR_IMAGE}"
 
       - name: Configure AWS credentials using OIDC
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: arn:aws:iam::973750561741:role/github-actions-deploy
           aws-region: us-east-1
@@ -569,7 +569,7 @@ jobs:
           done      
       
       - name: Configure AWS credentials using OIDC
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: arn:aws:iam::973750561741:role/github-actions-deploy
           aws-region: us-east-1
@@ -832,7 +832,7 @@ jobs:
 
     steps:
       - name: Configure AWS credentials using OIDC
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: arn:aws:iam::973750561741:role/github-actions-deploy
           aws-region: us-east-1
